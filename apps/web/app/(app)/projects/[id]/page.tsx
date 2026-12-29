@@ -1,11 +1,11 @@
 'use client';
 
-import Link from 'next/link';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Board } from '@/components/board';
 import { QuickAdd } from '@/components/quick-add';
 import { TaskList } from '@/components/task-list';
 import { TaskScreen } from '@/components/task-screen';
+import { ProjectTools } from '@/components/project-tools';
 import { Loadable } from '@/components/ui';
 import { useBundles, useProject } from '@/lib/queries';
 
@@ -26,7 +26,7 @@ export default function ProjectPage() {
             <div>
               <div className="flex items-start justify-between gap-3">
                 <h1 className="title">{project.name}</h1>
-                <Link href={`/projects/${id}/settings`} className="btn-text inline-flex shrink-0 items-center">{project.canManage ? '프로젝트 설정' : '멤버와 이력'}</Link>
+                <ProjectTools project={project} align="right" />
               </div>
               {project.description && <p className="mt-1 whitespace-pre-wrap text-muted">{project.description}</p>}
             </div>

@@ -20,6 +20,7 @@ const TEXT = {
 };
 // 두 표는 열이 같아서 상태 표의 타입으로 함께 다룬다.
 const tableOf = (which: Which) => (which === 'status' ? projectStatuses : projectTypes) as typeof projectStatuses;
+const isMiddle = (row: Row) => row.kind !== 'todo' && row.kind !== 'done';
 const toOption = (row: Row): ProjectOption => ({ id: row.id, name: row.name, kind: row.kind });
 
 /** 프로젝트 관리자가 상태와 유형을 추가하고, 이름을 바꾸고, 제거한다. 기본 상태와 유형은 그대로 둔다. */
@@ -51,7 +52,7 @@ export class OptionsController {
     return this.rename('type', user, projectId, id, body.name);
   }
 
-  /** 추가한 상태끼리의 순서. 할 일과 진행 중은 앞에, 완료는 맨 뒤에 고정이다. */
+  /** 할 일과 완료 사이에 놓이는 상태(진행 중과 추가한 상태)의 순서. 할 일은 맨 앞, 완료는 맨 뒤에 고정이다. */
   @Put('statuses/order')
   @HttpCode(204)
   async reorder(
@@ -59,14 +60,14 @@ export class OptionsController {
   ): Promise<void> {
     await this.change(user, projectId, async (tx) => {
       const rows = await this.rows(tx, 'status', projectId);
-      const custom = rows.filter((row) => row.kind === 'custom');
-      const next = body.ids.map((id) => custom.find((row) => row.id === id));
-      if (next.length !== custom.length || new Set(body.ids).size !== custom.length || next.includes(undefined)) {
+      const middle = rows.filter(isMiddle);
+      const next = body.ids.map((id) => middle.find((row) => row.id === id));
+      if (next.length !== middle.length || new Set(body.ids).size !== middle.length || next.includes(undefined)) {
         throw invalid({ ids: '상태 목록이 바뀌었습니다. 화면을 새로 고친 뒤 다시 해 보세요.' });
       }
       await this.arrange(tx, rows, next as Row[]);
       const list = (items: Row[]) => items.map((row) => row.name).join(', ');
-      await record(tx, { action: 'status.reordered', actorId: user.id, projectId, changes: [{ field: 'order', from: list(custom), to: list(next as Row[]) }] });
+      await record(tx, { action: 'status.reordered', actorId: user.id, projectId, changes: [{ field: 'order', from: list(middle), to: list(next as Row[]) }] });
     });
   }
 
@@ -102,9 +103,9 @@ export class OptionsController {
     return tx.select().from(table).where(eq(table.projectId, projectId)).orderBy(asc(table.position));
   }
 
-  /** 할 일, 진행 중, 추가한 상태, 완료 순으로 자리를 다시 매긴다. */
-  private async arrange(tx: Tx, rows: Row[], custom = rows.filter((row) => row.kind === 'custom')): Promise<void> {
-    const ordered = [...rows.filter((row) => row.kind === 'todo' || row.kind === 'in_progress'), ...custom, ...rows.filter((row) => row.kind === 'done')];
+  /** 할 일, 사이에 놓이는 상태, 완료 순으로 자리를 다시 매긴다. */
+  private async arrange(tx: Tx, rows: Row[], middle = rows.filter(isMiddle)): Promise<void> {
+    const ordered = [...rows.filter((row) => row.kind === 'todo'), ...middle, ...rows.filter((row) => row.kind === 'done')];
     for (const [position, row] of ordered.entries()) {
       if (row.position !== position) await tx.update(projectStatuses).set({ position }).where(eq(projectStatuses.id, row.id));
     }
