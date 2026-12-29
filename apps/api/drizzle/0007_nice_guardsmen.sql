@@ -1,0 +1,1 @@
+CREATE INDEX "tasks_project_id_status_id_completed_at_id_index" ON "tasks" USING btree ("project_id","status_id","completed_at" DESC NULLS FIRST,"id" DESC NULLS FIRST);
