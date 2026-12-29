@@ -30,6 +30,10 @@ function usePages<T>(key: unknown[], path: string) {
   });
 }
 
+/** 현황판에 놓을 남은 업무 전부. 업무가 바뀌면 함께 새로 읽도록 업무 목록과 같은 열쇠 아래에 둔다. */
+export const useBoard = (projectId: string) =>
+  useQuery({ queryKey: ['tasks', 'list', 'board', projectId], queryFn: () => api<Page<Task>>(`/projects/${projectId}/board`), select: (page) => page.items });
+
 /** 묶음과 묶음별 업무 수. 업무가 바뀌면 수도 바뀌므로 업무 목록과 같은 열쇠 아래에 둔다. */
 export const useBundles = (projectId: string | undefined) =>
   useQuery({ queryKey: ['tasks', 'list', 'bundles', projectId], queryFn: () => api<BundleList>(`/projects/${projectId}/bundles`), enabled: !!projectId });

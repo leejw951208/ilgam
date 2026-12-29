@@ -1,6 +1,6 @@
 import type { ProjectDetail, Task } from '@ilgam/contract';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { adminClient, type Client, startApp, type TestApp } from './helpers.js';
+import { adminClient, Client, startApp, type TestApp, tokenOf } from './helpers.js';
 
 let t: TestApp;
 let admin: Client;
@@ -51,6 +51,37 @@ describe('현황판 카드 순서', () => {
     expect(await column('in_progress')).toEqual(['나', '다', '가']);
     await patch(c.id, { statusId: statusOf('todo'), beforeId: null });
     expect((await column('todo')).at(-1)).toBe('다');
+  });
+  it('현황판 조회는 남은 업무를 한 번에, 놓인 순서대로 준다', async () => {
+    const big = (await admin.post('/projects', { name: '큰 프로젝트' }).expect(201)).body as ProjectDetail;
+    const made: Task[] = [];
+    for (let i = 0; i < 60; i++) made.push(await create(`업무 ${i}`, big.id));
+    const done = big.statuses.find((s) => s.kind === 'done')!.id;
+    const doing = big.statuses.find((s) => s.kind === 'in_progress')!.id;
+    await patch(made[0]!.id, { statusId: done });
+    await admin.delete(`/tasks/${made[1]!.id}`).expect(204);
+    await patch(made[2]!.id, { statusId: doing });
+    await patch(made[3]!.id, { beforeId: made[59]!.id });
+    const board = (await admin.get(`/projects/${big.id}/board`).expect(200)).body as { items: Task[]; nextCursor: string | null };
+    expect(board.nextCursor).toBeNull();
+    expect(board.items).toHaveLength(58);
+    const todo = board.items.filter((x) => x.status.kind === 'todo').map((x) => x.title);
+    expect(todo.slice(0, 3)).toEqual(['업무 3', '업무 59', '업무 58']);
+    expect(todo).toHaveLength(57);
+    expect(board.items.filter((x) => x.status.kind === 'in_progress').map((x) => x.title)).toEqual(['업무 2']);
+    // 칸 안에서는 자리 값이 작은 것부터 온다.
+    const orders = board.items.filter((x) => x.status.kind === 'todo').map((x) => x.order);
+    expect(orders).toEqual([...orders].sort((x, y) => x - y));
+  });
+  it('볼 수 없는 프로젝트의 현황판은 404, 보기만 하는 사람도 볼 수는 있다', async () => {
+    const invite = await admin.post('/invites', { projectIds: [] }).expect(201);
+    const viewer = new Client(t.app);
+    await viewer.post(`/links/${tokenOf(invite.body.url)}`, { loginId: 'viewer', name: '구경', password: 'viewer-password' }).expect(201);
+    await viewer.get(`/projects/${p.id}/board`).expect(404);
+    await admin.patch(`/projects/${p.id}`, { isPublic: true }).expect(200);
+    const board = (await viewer.get(`/projects/${p.id}/board`).expect(200)).body;
+    expect(board.items.every((x: Task) => x.canEdit === false)).toBe(true);
+    await admin.patch(`/projects/${p.id}`, { isPublic: false }).expect(200);
   });
   it('같은 칸에 없는 업무 앞에는 놓을 수 없다', async () => {
     const mine = await create('여기');

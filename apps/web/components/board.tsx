@@ -9,7 +9,7 @@ import { daysLeft, formatDate, seoulDate } from '@/lib/dates';
 import { isComposingEnter } from '@/lib/ime';
 import { ro } from '@/lib/korean';
 import { api } from '@/lib/api';
-import { useBundles, useCreateTask, useMe, useMoveTask, useSave, useTasks } from '@/lib/queries';
+import { useBoard, useBundles, useCreateTask, useMe, useMoveTask, useSave, useTasks } from '@/lib/queries';
 import { useToday } from '@/lib/use-today';
 import { Avatar, Icon, StatusMark, TypeLabel, TypeMark } from './marks';
 import { Popover } from './popover';
@@ -52,7 +52,8 @@ export function Board({ project }: { project: ProjectDetail }) {
   // 삭제된 묶음을 가리키는 주소로 들어오면 전체 업무로 돌린다.
   const missing = !!bundleKey && bundleKey !== 'none' && !!bundles && !bundle;
   useEffect(() => { if (missing) router.replace(path, { scroll: false }); }, [missing, router, path]);
-  const open = useTasks({ projectId: project.id }, false);
+  // 남은 업무는 한 번에 모두 읽고, 완료한 업무는 최근 것부터 나눠 읽는다.
+  const open = useBoard(project.id);
   const done = useTasks({ projectId: project.id }, true);
   const move = useMoveTask();
   const [who, setWho] = useState<Who>(undefined);
@@ -66,9 +67,6 @@ export function Board({ project }: { project: ProjectDetail }) {
   const [root, width] = useWidth();
   const lanes = useRef<HTMLDivElement>(null);
 
-  // 현황판은 남은 업무를 모두 보여야 하므로 끝까지 읽는다.
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = open;
-  useEffect(() => { if (hasNextPage && !isFetchingNextPage) void fetchNextPage(); }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
   // 상세를 열면 현황판이 좁아진다. 고른 카드가 가려지지 않게 그 칸까지 옮긴다.
   useEffect(() => {
     if (!opened) return;

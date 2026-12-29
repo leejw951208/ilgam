@@ -12,6 +12,7 @@ import { DB, type Db, type Executor, isUniqueViolation } from '../db/db.js';
 import { bundles, projectStatuses, tasks } from '../db/schema.js';
 import { lockProject, projectAccess } from './access.js';
 
+const KINDS = ['todo', 'in_progress', 'custom', 'done'] as const;
 const empty = (): StatusCounts => ({ todo: 0, in_progress: 0, custom: 0, done: 0 });
 const toBundle = (row: typeof bundles.$inferSelect, counts: StatusCounts = empty()): Bundle => ({
   id: row.id, name: row.name, description: row.description, counts,
@@ -46,7 +47,7 @@ export class BundlesController {
       countByBundle(this.db, projectId),
     ]);
     const all = empty();
-    for (const each of counts.values()) for (const kind of Object.keys(all) as (keyof StatusCounts)[]) all[kind] += each[kind];
+    for (const each of counts.values()) for (const kind of KINDS) all[kind] += each[kind];
     return { items: rows.map((row) => toBundle(row, counts.get(row.id))), all, none: counts.get(null) ?? empty() };
   }
 
@@ -84,7 +85,8 @@ export class BundlesController {
         }
         let row = before;
         if (changes.length) {
-          [row] = await tx.update(bundles).set(body).where(eq(bundles.id, id)).returning() as [typeof before];
+          const [updated] = await tx.update(bundles).set(body).where(eq(bundles.id, id)).returning();
+          row = updated!;
           await record(tx, { action: 'bundle.updated', actorId: user.id, projectId, changes });
         }
         return toBundle(row, (await countByBundle(tx, projectId, id)).get(id));
