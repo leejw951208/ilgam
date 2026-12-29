@@ -1,0 +1,107 @@
+import type { Change, Role, StatusKind, TypeKind } from '@ilgam/contract';
+import { sql } from 'drizzle-orm';
+import {
+  bigint, boolean, date, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid,
+} from 'drizzle-orm/pg-core';
+
+const id = () => uuid('id').primaryKey().defaultRandom();
+// 목록의 다음 쪽 위치를 JS Date로 주고받으므로 밀리초까지만 저장한다.
+const time = (name: string) => timestamp(name, { withTimezone: true, precision: 3 });
+const createdAt = () => time('created_at').notNull().defaultNow();
+
+export const users = pgTable('users', {
+  id: id(),
+  loginId: text('login_id').notNull().unique(),
+  name: text('name').notNull(),
+  passwordHash: text('password_hash').notNull(),
+  isAdmin: boolean('is_admin').notNull().default(false),
+  mustChangePassword: boolean('must_change_password').notNull().default(false),
+  lastProjectId: uuid('last_project_id'),
+  deactivatedAt: time('deactivated_at'),
+  createdAt: createdAt(),
+});
+
+export const sessions = pgTable('sessions', {
+  id: id(),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  tokenHash: text('token_hash').notNull().unique(),
+  expiresAt: time('expires_at').notNull(),
+  createdAt: createdAt(),
+}, (t) => [index().on(t.userId)]);
+
+export const accountLinks = pgTable('account_links', {
+  id: id(),
+  kind: text('kind').$type<'invite' | 'reset'>().notNull(),
+  tokenHash: text('token_hash').notNull().unique(),
+  userId: uuid('user_id').references(() => users.id),
+  projectIds: uuid('project_ids').array().notNull().default(sql`'{}'`),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  expiresAt: time('expires_at').notNull(),
+  usedAt: time('used_at'),
+  createdAt: createdAt(),
+});
+
+export const projects = pgTable('projects', {
+  id: id(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  isPublic: boolean('is_public').notNull().default(false),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+});
+
+export const projectMembers = pgTable('project_members', {
+  projectId: uuid('project_id').notNull().references(() => projects.id),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  role: text('role').$type<Role>().notNull(),
+  createdAt: createdAt(),
+}, (t) => [primaryKey({ columns: [t.projectId, t.userId] }), index().on(t.userId)]);
+
+export const projectStatuses = pgTable('project_statuses', {
+  id: id(),
+  projectId: uuid('project_id').notNull().references(() => projects.id),
+  kind: text('kind').$type<StatusKind>().notNull(),
+  name: text('name').notNull(),
+  position: integer('position').notNull(),
+}, (t) => [unique().on(t.projectId, t.id)]);
+
+export const projectTypes = pgTable('project_types', {
+  id: id(),
+  projectId: uuid('project_id').notNull().references(() => projects.id),
+  kind: text('kind').$type<TypeKind>().notNull(),
+  name: text('name').notNull(),
+  position: integer('position').notNull(),
+}, (t) => [unique().on(t.projectId, t.id)]);
+
+export const tasks = pgTable('tasks', {
+  id: id(),
+  projectId: uuid('project_id').notNull().references(() => projects.id),
+  title: text('title').notNull(),
+  description: text('description').notNull().default(''),
+  typeId: uuid('type_id').notNull(),
+  statusId: uuid('status_id').notNull(),
+  assigneeId: uuid('assignee_id').references(() => users.id),
+  dueDate: date('due_date', { mode: 'string' }),
+  startedAt: time('started_at'),
+  completedAt: time('completed_at'),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  // 다른 프로젝트의 상태나 유형이 들어가지 않게 한다.
+  foreignKey({ columns: [t.projectId, t.statusId], foreignColumns: [projectStatuses.projectId, projectStatuses.id] }),
+  foreignKey({ columns: [t.projectId, t.typeId], foreignColumns: [projectTypes.projectId, projectTypes.id] }),
+  index().on(t.projectId, t.statusId),
+  index().on(t.assigneeId, t.dueDate),
+]);
+
+// 원본이 지워져도 이력은 남아야 하므로 project_id와 task_id에는 외래 키를 걸지 않는다.
+export const activityLogs = pgTable('activity_logs', {
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  projectId: uuid('project_id'),
+  taskId: uuid('task_id'),
+  actorId: uuid('actor_id').references(() => users.id),
+  action: text('action').notNull(),
+  changes: jsonb('changes').$type<Change[]>().notNull(),
+  createdAt: createdAt(),
+}, (t) => [index().on(t.taskId, t.id), index().on(t.projectId, t.id)]);

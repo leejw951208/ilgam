@@ -1,0 +1,120 @@
+import { z } from 'zod';
+
+const required = (label: string, max: number) =>
+  z.string({ error: `${label} 입력하세요.` }).trim().min(1, `${label} 입력하세요.`).max(max, `${max}자까지 입력할 수 있습니다.`);
+const uuid = z.uuid('잘못된 값입니다.');
+const date = z.iso.date('날짜 형식이 올바르지 않습니다.');
+const password = z.string({ error: '비밀번호를 입력하세요.' }).min(10, '비밀번호는 10자 이상이어야 합니다.').max(200, '200자까지 입력할 수 있습니다.');
+
+export const loginIdSchema = z
+  .string({ error: '아이디를 입력하세요.' })
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9._-]{3,30}$/, '아이디는 영문 소문자, 숫자, . _ - 로 3~30자여야 합니다.');
+export const passwordSchema = password;
+
+export const loginBody = z.object({
+  loginId: z.string({ error: '아이디를 입력하세요.' }).trim().toLowerCase().min(1, '아이디를 입력하세요.').max(100),
+  password: z.string({ error: '비밀번호를 입력하세요.' }).min(1, '비밀번호를 입력하세요.').max(200),
+});
+export const updateMeBody = z.object({ name: required('이름을', 30) });
+export const changePasswordBody = z.object({
+  currentPassword: z.string({ error: '현재 비밀번호를 입력하세요.' }).min(1, '현재 비밀번호를 입력하세요.').max(200),
+  newPassword: password,
+});
+export const acceptInviteBody = z.object({ loginId: loginIdSchema, name: required('이름을', 30), password });
+export const acceptResetBody = z.object({ password });
+export const createInviteBody = z.object({ projectIds: z.array(uuid).max(100).default([]) });
+
+export const createProjectBody = z.object({
+  name: required('프로젝트 이름을', 50),
+  description: z.string().max(2000, '2000자까지 입력할 수 있습니다.').default(''),
+  isPublic: z.boolean().default(false),
+});
+export const updateProjectBody = z.object({
+  name: required('프로젝트 이름을', 50).optional(),
+  description: z.string().max(2000, '2000자까지 입력할 수 있습니다.').optional(),
+  isPublic: z.boolean().optional(),
+});
+export const memberBody = z.object({ role: z.enum(['manager', 'member']) });
+
+export const createTaskBody = z.object({
+  title: required('제목을', 200),
+  projectId: uuid.optional(),
+  typeId: uuid.optional(),
+  assigneeId: uuid.nullable().optional(),
+  dueDate: date.nullable().optional(),
+});
+export const updateTaskBody = z.object({
+  title: required('제목을', 200).optional(),
+  description: z.string().max(20000, '20000자까지 입력할 수 있습니다.').optional(),
+  typeId: uuid.optional(),
+  statusId: uuid.optional(),
+  assigneeId: uuid.nullable().optional(),
+  dueDate: date.nullable().optional(),
+});
+export const taskQuery = z.object({
+  projectId: uuid.optional(),
+  assignee: z.literal('me').optional(),
+  done: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+  cursor: z.string().max(500).optional(),
+});
+export const cursorQuery = z.object({ cursor: z.string().max(500).optional() });
+
+export type LoginBody = z.input<typeof loginBody>;
+export type UpdateMeBody = z.input<typeof updateMeBody>;
+export type ChangePasswordBody = z.input<typeof changePasswordBody>;
+export type AcceptInviteBody = z.input<typeof acceptInviteBody>;
+export type AcceptResetBody = z.input<typeof acceptResetBody>;
+export type CreateInviteBody = z.input<typeof createInviteBody>;
+export type CreateProjectBody = z.input<typeof createProjectBody>;
+export type UpdateProjectBody = z.input<typeof updateProjectBody>;
+export type CreateTaskBody = z.input<typeof createTaskBody>;
+export type UpdateTaskBody = z.input<typeof updateTaskBody>;
+
+export type Role = 'manager' | 'member';
+export type StatusKind = 'todo' | 'in_progress' | 'done' | 'custom';
+export type TypeKind = 'feature' | 'bug' | 'doc' | 'other' | 'custom';
+export type ErrorCode =
+  | 'VALIDATION_FAILED'
+  | 'UNAUTHORIZED'
+  | 'LOGIN_FAILED'
+  | 'FORBIDDEN'
+  | 'PASSWORD_CHANGE_REQUIRED'
+  | 'NOT_FOUND'
+  | 'CONFLICT'
+  | 'LINK_EXPIRED'
+  | 'TOO_MANY_ATTEMPTS'
+  | 'INTERNAL';
+
+export interface ApiErrorBody { code: ErrorCode; message: string; fields?: Record<string, string> }
+export interface Page<T> { items: T[]; nextCursor: string | null }
+export interface Me { id: string; loginId: string; name: string; isAdmin: boolean; mustChangePassword: boolean; lastProjectId: string | null }
+export interface User { id: string; loginId: string; name: string; isAdmin: boolean; createdAt: string }
+export interface LinkCreated { url: string; expiresAt: string }
+export interface LinkInfo { kind: 'invite' | 'reset'; expiresAt: string; loginId: string | null }
+export interface Invite { id: string; createdAt: string; expiresAt: string; projects: { id: string; name: string }[] }
+export interface ProjectSummary { id: string; name: string; description: string; isPublic: boolean; canEdit: boolean; canManage: boolean }
+export interface ProjectMember { id: string; name: string; loginId: string; role: Role }
+export interface ProjectDetail extends ProjectSummary {
+  statuses: { id: string; name: string; kind: StatusKind }[];
+  types: { id: string; name: string; kind: TypeKind }[];
+  members: ProjectMember[];
+}
+export interface Task {
+  id: string;
+  title: string;
+  description: string;
+  project: { id: string; name: string };
+  type: { id: string; name: string; kind: TypeKind };
+  status: { id: string; name: string; kind: StatusKind };
+  assignee: { id: string; name: string; isProjectMember: boolean } | null;
+  dueDate: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  canEdit: boolean;
+}
+export interface Change { field: string; from: string | null; to: string | null }
+export interface Activity { id: string; action: string; actor: { id: string; name: string } | null; changes: Change[]; createdAt: string }
