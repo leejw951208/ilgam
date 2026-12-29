@@ -1,9 +1,10 @@
 import {
-  type Activity, type Change, createProjectBody, type CreateProjectBody, cursorQuery, memberBody, type Page, type ProjectDetail,
-  type ProjectMember, type Task, type ProjectSummary, type Role, updateProjectBody, type UpdateProjectBody,
+  type Activity, type BoardSummary, boardQuery, type Change, createProjectBody, type CreateProjectBody, cursorQuery, memberBody, type Page, type ProjectDetail,
+  type ProjectMember, type ProjectSummary, type Role, updateProjectBody, type UpdateProjectBody,
 } from '@ilgam/contract';
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { and, asc, eq, isNotNull, isNull, or } from 'drizzle-orm';
+import type { z } from 'zod';
 import { User } from '../accounts/auth.guard.js';
 import type { CurrentUser } from '../accounts/sessions.js';
 import { listActivities, projectFeed, record } from '../common/activity.js';
@@ -12,7 +13,7 @@ import { IdPipe, ZodPipe } from '../common/pipes.js';
 import { DB, type Db, type Executor } from '../db/db.js';
 import { activityLogs, projectMembers, projects, projectStatuses, projectTypes, users } from '../db/schema.js';
 import { canEdit, canManage, projectAccess } from './access.js';
-import { listBoard } from '../tasks/task-query.js';
+import { boardSummary } from '../tasks/task-query.js';
 import { insertProject } from './insert-project.js';
 
 const ROLE_NAMES: Record<Role, string> = { manager: '프로젝트 관리자', member: '멤버' };
@@ -132,11 +133,13 @@ export class ProjectsController {
     });
   }
 
-  /** 현황판: 남은 업무를 한 번에 준다. 완료한 업무는 GET /tasks?done=true로 쪽을 나눠 읽는다. */
+  /** 현황판의 칸별, 사람별, 유형별 업무 수. 카드는 GET /tasks?column=으로 칸마다 나눠 읽는다. */
   @Get(':id/board')
-  async board(@User() user: CurrentUser, @Param('id', IdPipe) id: string): Promise<Page<Task>> {
+  async board(
+    @User() user: CurrentUser, @Param('id', IdPipe) id: string, @Query(new ZodPipe(boardQuery)) query: z.output<typeof boardQuery>,
+  ): Promise<BoardSummary> {
     await projectAccess(this.db, user, id);
-    return { items: await listBoard(this.db, user, id), nextCursor: null };
+    return boardSummary(this.db, id, query);
   }
 
   @Get(':id/activities')

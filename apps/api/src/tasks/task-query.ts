@@ -1,5 +1,5 @@
-import type { Page, Task } from '@ilgam/contract';
-import { and, desc, eq, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm';
+import type { BoardSummary, Page, StatusKind, Task } from '@ilgam/contract';
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import type { CurrentUser } from '../accounts/sessions.js';
@@ -69,6 +69,7 @@ export async function findTask(db: Executor, user: CurrentUser, id: string): Pro
 const openCursor = z.tuple([z.iso.date().nullable(), z.iso.datetime(), z.uuid()]);
 // 완료 목록과 휴지통이 함께 쓴다.
 const timeCursor = z.tuple([z.iso.datetime(), z.uuid()]);
+const boardCursor = z.tuple([z.number(), z.iso.datetime(), z.uuid()]);
 
 function parse<S extends z.ZodType>(schema: S, cursor: string): z.output<S> {
   const result = schema.safeParse(decodeCursor(cursor));
@@ -90,34 +91,72 @@ function afterTime(column: typeof tasks.completedAt | typeof tasks.deletedAt, cu
   return sql`(${column}, ${tasks.id}) < (${at}::timestamptz, ${id}::uuid)`;
 }
 
-/** 현황판에 놓을 남은 업무 전부. 쪽을 나누지 않고 한 번에, 칸 안에서 놓인 순서대로 준다. */
-export async function listBoard(db: Executor, user: CurrentUser, projectId: string): Promise<Task[]> {
-  const rows = await select(db, user)
-    .where(and(visible(user), eq(tasks.projectId, projectId), isNull(tasks.deletedAt), isNull(tasks.completedAt)))
-    .orderBy(tasks.statusId, tasks.boardOrder, desc(tasks.createdAt), desc(tasks.id));
-  return rows.map((row) => toTask(user, row));
+/** 현황판과 목록을 거르는 조건. none은 묶음에 넣지 않았거나 담당자가 없는 업무다. */
+export interface TaskFilter { bundleId?: string; assigneeId?: string; typeIds?: string[] }
+
+const matching = ({ bundleId, assigneeId, typeIds }: TaskFilter) => and(
+  bundleId === 'none' ? isNull(tasks.bundleId) : bundleId ? eq(tasks.bundleId, bundleId) : undefined,
+  assigneeId === 'none' ? isNull(tasks.assigneeId) : assigneeId ? eq(tasks.assigneeId, assigneeId) : undefined,
+  typeIds?.length ? inArray(tasks.typeId, typeIds) : undefined,
+);
+
+/** 현황판의 칸별, 사람별, 유형별 업무 수. 업무를 읽지 않고 세기만 하므로 업무가 많아도 가볍다. */
+export async function boardSummary(db: Executor, projectId: string, filter: TaskFilter): Promise<BoardSummary> {
+  const inProject = and(eq(tasks.projectId, projectId), isNull(tasks.deletedAt));
+  // 유형별 수는 유형 조건을 빼고, 사람별 수는 담당자 조건을 빼고 센다.
+  const shownTypes = matching({ ...filter, typeIds: undefined }) ?? sql`true`;
+  const [columns, people, types] = await Promise.all([
+    db.select({ statusId: tasks.statusId, count: count() }).from(tasks).where(and(inProject, matching(filter))).groupBy(tasks.statusId),
+    db.select({ assigneeId: tasks.assigneeId, statusId: tasks.statusId, count: count() }).from(tasks)
+      .where(and(inProject, matching({ ...filter, assigneeId: undefined }))).groupBy(tasks.assigneeId, tasks.statusId),
+    db.select({ typeId: tasks.typeId, total: count(), count: sql<number>`count(*) filter (where ${shownTypes})`.mapWith(Number) }).from(tasks)
+      .where(inProject).groupBy(tasks.typeId),
+  ]);
+  return { columns, people, types };
+}
+
+/** 현황판 칸 안의 순서: 자리 값이 작은 것부터, 같으면 최근 등록 순 */
+function afterBoard(cursor: string): SQL {
+  const [order, createdAt, id] = parse(boardCursor, cursor);
+  return sql`(${tasks.boardOrder} > ${order} or (${tasks.boardOrder} = ${order} and (${tasks.createdAt}, ${tasks.id}) < (${createdAt}::timestamptz, ${id}::uuid)))`;
+}
+
+export interface TaskListQuery extends TaskFilter {
+  projectId?: string;
+  assignee?: 'me';
+  /** 현황판의 한 칸. 있으면 done은 보지 않는다. */
+  column?: { id: string; kind: StatusKind };
+  done: boolean;
+  deleted?: boolean;
+  cursor?: string;
 }
 
 export async function listTasks(
   db: Executor,
   user: CurrentUser,
-  query: { projectId?: string; assignee?: 'me'; bundleId?: string; done: boolean; deleted?: boolean; cursor?: string },
+  query: TaskListQuery,
 ): Promise<Page<Task>> {
-  const { done, deleted = false, cursor } = query;
-  // 휴지통은 최근에 지운 순, 완료 목록은 최근에 끝낸 순이다.
+  const { deleted = false, cursor, column } = query;
+  // 칸을 고르면 그 칸의 종류가 완료인지에 따라 정해진다.
+  const done = column ? column.kind === 'done' : query.done;
+  // 휴지통은 최근에 지운 순, 완료한 업무는 최근에 끝낸 순이다.
   const recent = deleted ? tasks.deletedAt : done ? tasks.completedAt : null;
+  // 완료가 아닌 칸은 놓인 순서, 그 밖의 남은 업무는 마감일 순이다.
+  const placed = !!column && !recent;
   const rows = await select(db, user)
     .where(and(
       visible(user),
       query.projectId ? eq(tasks.projectId, query.projectId) : undefined,
       query.assignee ? eq(tasks.assigneeId, user.id) : undefined,
-      query.bundleId === 'none' ? isNull(tasks.bundleId) : query.bundleId ? eq(tasks.bundleId, query.bundleId) : undefined,
+      matching(query),
+      column ? eq(tasks.statusId, column.id) : undefined,
       deleted ? isNotNull(tasks.deletedAt) : isNull(tasks.deletedAt),
-      deleted ? undefined : done ? isNotNull(tasks.completedAt) : isNull(tasks.completedAt),
-      cursor ? (recent ? afterTime(recent, cursor) : afterOpen(cursor)) : undefined,
+      deleted || column ? undefined : done ? isNotNull(tasks.completedAt) : isNull(tasks.completedAt),
+      cursor ? (recent ? afterTime(recent, cursor) : placed ? afterBoard(cursor) : afterOpen(cursor)) : undefined,
     ))
     .orderBy(...(recent
       ? [desc(recent), desc(tasks.id)]
+      : placed ? [asc(tasks.boardOrder), desc(tasks.createdAt), desc(tasks.id)]
       : [sql`${tasks.dueDate} asc nulls last`, desc(tasks.createdAt), desc(tasks.id)]))
     .limit(PAGE_SIZE + 1);
   const page = rows.slice(0, PAGE_SIZE);
@@ -125,7 +164,8 @@ export async function listTasks(
   return {
     items: page.map((row) => toTask(user, row)),
     nextCursor: rows.length > PAGE_SIZE && last
-      ? encodeCursor(deleted ? [last.deletedAt, last.id] : done ? [last.completedAt, last.id] : [last.dueDate, last.createdAt, last.id])
+      ? encodeCursor(deleted ? [last.deletedAt, last.id] : done ? [last.completedAt, last.id]
+        : placed ? [last.boardOrder, last.createdAt, last.id] : [last.dueDate, last.createdAt, last.id])
       : null,
   };
 }

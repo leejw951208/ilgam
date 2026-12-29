@@ -52,6 +52,14 @@ export const optionBody = z.object({ name: required('이름을', 20) });
 export const reorderBody = z.object({ ids: z.array(uuid).max(50) });
 export const removeOptionQuery = z.object({ moveTo: uuid.optional() });
 
+/** 쉼표로 이은 id 목록 */
+const idList = z.string().max(1200).transform((value) => value.split(',')).pipe(z.array(uuid).max(30));
+/** none은 묶음에 넣지 않았거나 담당자가 없는 업무 */
+const idOrNone = z.union([uuid, z.literal('none')]);
+/** 현황판을 거르는 조건 */
+const boardFilter = { bundleId: idOrNone.optional(), assigneeId: idOrNone.optional(), typeIds: idList.optional() };
+export const boardQuery = z.object(boardFilter);
+
 export const createTaskBody = z.object({
   title: required('제목을', 200),
   projectId: uuid.optional(),
@@ -67,15 +75,18 @@ export const updateTaskBody = z.object({
   statusId: uuid.optional(),
   /** 현황판에서 이 업무 바로 앞에 놓는다. null이면 칸 맨 아래에 놓는다. */
   beforeId: uuid.nullable().optional(),
+  /** 현황판에서 이 업무 바로 뒤에 놓는다. beforeId와 함께 쓸 수 없다. */
+  afterId: uuid.optional(),
   bundleId: uuid.nullable().optional(),
   assigneeId: uuid.nullable().optional(),
   dueDate: date.nullable().optional(),
-});
+}).refine((body) => body.beforeId === undefined || body.afterId === undefined, { path: ['afterId'], message: '앞과 뒤를 함께 정할 수 없습니다.' });
 export const taskQuery = z.object({
   projectId: uuid.optional(),
   assignee: z.literal('me').optional(),
-  /** none은 묶음에 넣지 않은 업무 */
-  bundleId: z.union([uuid, z.literal('none')]).optional(),
+  ...boardFilter,
+  /** 현황판의 한 칸(상태). 그 칸의 업무를 놓인 순서대로, 완료 칸은 최근에 끝낸 순으로 준다. projectId가 있어야 한다. */
+  column: uuid.optional(),
   done: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   /** 휴지통. 프로젝트 관리자만 볼 수 있고 projectId가 있어야 한다. */
   deleted: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
@@ -132,6 +143,15 @@ export type StatusCounts = Record<StatusKind, number>;
 export interface Bundle { id: string; name: string; description: string; counts: StatusCounts }
 /** all은 프로젝트 전체, none은 묶음에 넣지 않은 업무 */
 export interface BundleList { items: Bundle[]; all: StatusCounts; none: StatusCounts }
+/**
+ * 현황판의 개수. 거른 조건을 반영한다. 다만 사람별 수는 담당자 조건을, 유형별 수(count)는 유형 조건을 빼고 센다(고르기 전에 몇 건인지 보이려고).
+ * total은 아무것도 거르지 않은 유형별 수로, 많이 쓰는 순서를 정하는 데 쓴다. 휴지통의 업무는 세지 않는다.
+ */
+export interface BoardSummary {
+  columns: { statusId: string; count: number }[];
+  people: { assigneeId: string | null; statusId: string; count: number }[];
+  types: { typeId: string; count: number; total: number }[];
+}
 export interface Task {
   id: string;
   title: string;

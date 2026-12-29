@@ -1,6 +1,6 @@
 'use client';
 
-import type { Bundle, ProjectDetail, StatusKind, Task } from '@ilgam/contract';
+import type { BoardSummary, Bundle, ProjectDetail, StatusKind, Task } from '@ilgam/contract';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
@@ -9,7 +9,7 @@ import { daysLeft, formatDate, seoulDate } from '@/lib/dates';
 import { isComposingEnter } from '@/lib/ime';
 import { ro } from '@/lib/korean';
 import { api } from '@/lib/api';
-import { useBoard, useBundles, useCreateTask, useMe, useMoveTask, useSave, useTasks } from '@/lib/queries';
+import { type BoardFilter, useBoardSummary, useBundles, useColumn, useCreateTask, useMe, useMoveTask, useSave } from '@/lib/queries';
 import { useToday } from '@/lib/use-today';
 import { Avatar, Icon, StatusMark, TypeLabel, TypeMark } from './marks';
 import { Popover } from './popover';
@@ -36,6 +36,20 @@ function useWidth() {
   return [ref, width] as const;
 }
 
+interface Drag {
+  /** 끄는 중인 업무. 놓는 순간 바로 읽어야 해서 화면 상태와 따로 둔다. */
+  task: RefObject<Task | null>;
+  /** 끄는 카드. 흐리게 보이려고 화면에도 둔다. */
+  lifted: string | null;
+  /** 카드를 놓을 자리. beforeId는 그 앞에 놓을 카드이고, null이면 보이는 카드의 맨 아래다. */
+  drop: { statusId: string; beforeId: string | null } | null;
+  setDrop: (next: (current: Drag['drop']) => Drag['drop']) => void;
+  start: (task: Task) => void;
+  end: () => void;
+}
+/** 놓을 자리: 어느 카드 앞, 어느 카드 뒤, 또는 칸 맨 아래(beforeId가 null) */
+type Place = { beforeId: string | null } | { afterId: string };
+
 export function Board({ project }: { project: ProjectDetail }) {
   const { data: me } = useMe();
   const today = useToday();
@@ -52,18 +66,19 @@ export function Board({ project }: { project: ProjectDetail }) {
   // 삭제된 묶음을 가리키는 주소로 들어오면 전체 업무로 돌린다.
   const missing = !!bundleKey && bundleKey !== 'none' && !!bundles && !bundle;
   useEffect(() => { if (missing) router.replace(path, { scroll: false }); }, [missing, router, path]);
-  // 남은 업무는 한 번에 모두 읽고, 완료한 업무는 최근 것부터 나눠 읽는다.
-  const open = useBoard(project.id);
-  const done = useTasks({ projectId: project.id }, true);
   const move = useMoveTask();
   const [who, setWho] = useState<Who>(undefined);
   const [types, setTypes] = useState<string[]>([]);
-  // 끄는 중인 업무. 놓는 순간 바로 읽어야 해서 화면 상태와 따로 둔다.
-  const dragging = useRef<string | null>(null);
-  // 끄는 카드를 흐리게 보이려고 화면에도 둔다.
+  // 업무가 많아도 되도록 거르기와 세기는 서버가 하고, 카드는 칸마다 나눠 읽는다.
+  const filter = useMemo<BoardFilter>(
+    () => ({ bundleId: bundleKey ?? undefined, assigneeId: who === undefined ? undefined : who ?? 'none', typeIds: types }),
+    [bundleKey, who, types],
+  );
+  const summary = useBoardSummary(project.id, filter);
+  const total = summary.data?.columns.reduce((sum, column) => sum + column.count, 0) ?? 0;
+  const dragging = useRef<Task | null>(null);
   const [lifted, setLifted] = useState<string | null>(null);
-  // 카드를 놓을 자리. beforeId는 그 앞에 놓을 카드이고, null이면 칸 맨 아래다.
-  const [drop, setDrop] = useState<{ statusId: string; beforeId: string | null } | null>(null);
+  const [drop, setDrop] = useState<Drag['drop']>(null);
   const [root, width] = useWidth();
   const lanes = useRef<HTMLDivElement>(null);
 
@@ -74,12 +89,6 @@ export function Board({ project }: { project: ProjectDetail }) {
     return () => clearTimeout(timer);
   }, [opened]);
 
-  const all = useMemo(() => [...(open.data ?? []), ...(done.data ?? [])], [open.data, done.data]);
-  const byType = (task: Task) => !types.length || types.includes(task.type.id);
-  const byWho = (task: Task) => who === undefined || (task.assignee?.id ?? null) === who;
-  const byBundle = (task: Task) => !bundleKey || (task.bundle?.id ?? 'none') === bundleKey;
-  const inBundle = useMemo(() => all.filter(byBundle), [all, bundleKey]);
-  const shown = inBundle.filter((task) => byType(task) && byWho(task));
   const active = !!bundleKey || who !== undefined || types.length > 0;
   const leaveBundle = () => router.push(path, { scroll: false });
   const clear = () => { setWho(undefined); setTypes([]); if (bundleKey) leaveBundle(); };
@@ -87,43 +96,21 @@ export function Board({ project }: { project: ProjectDetail }) {
   const toggleType = (id: string) => setTypes(project.types.filter((t) => (t.id === id) !== types.includes(t.id)).map((t) => t.id));
   const whoName = who === null ? NOBODY : project.members.find((m) => m.id === who)?.name;
 
-  // 칸 안에서는 직접 놓은 순서대로 보인다. 완료 칸은 최근에 끝낸 순이다.
-  const laneOf = (status: { id: string; kind: StatusKind }) => {
-    const list = shown.filter((task) => task.status.id === status.id);
-    return status.kind === 'done' ? list : list.sort((a, b) => a.order - b.order || b.createdAt.localeCompare(a.createdAt));
-  };
-  /** beforeId를 주면 그 카드 앞(null이면 맨 아래)에 놓는다. 주지 않으면 옮겨 간 칸의 맨 위에 놓인다. */
-  const moveTo = (task: Task, statusId: string, beforeId?: string | null) => {
+  /** 자리를 주지 않으면 옮겨 간 칸의 맨 위에 놓인다. */
+  const moveTo = (task: Task, statusId: string, place?: Place) => {
     const status = project.statuses.find((s) => s.id === statusId);
     const changed = task.status.id !== statusId;
-    if (!status || (!changed && beforeId === undefined)) return;
-    move.mutate({ id: task.id, ...(changed && { statusId }), ...(beforeId !== undefined && { beforeId }) }, {
+    if (!status || (!changed && !place)) return;
+    move.mutate({ id: task.id, ...(changed && { statusId }), ...place }, {
       onSuccess: () => { if (changed) toast(`‘${task.title}’ 상태를 ${ro(status.name)} 바꿨습니다`); },
       onError: (error) => toast(error instanceof Error ? error.message : '옮기지 못했습니다.'),
     });
   };
-  const onDrop = (status: { id: string; kind: StatusKind }) => {
-    const task = all.find((t) => t.id === dragging.current);
-    const beforeId = drop?.statusId === status.id ? drop.beforeId : null;
-    dragging.current = null;
-    setLifted(null);
-    setDrop(null);
-    if (!task) return;
-    if (status.kind === 'done') return moveTo(task, status.id);
-    // 제자리에 놓았으면 아무것도 하지 않는다.
-    const lane = laneOf(status);
-    const next = lane[lane.findIndex((t) => t.id === task.id) + 1]?.id ?? null;
-    if (task.status.id === status.id && beforeId === next) return;
-    moveTo(task, status.id, beforeId);
-  };
-  /** 끄는 동안 마우스 위치로 놓을 자리를 정한다. 카드의 위쪽 절반에 있으면 그 카드 앞이다. */
-  const onDragOver = (e: React.DragEvent<HTMLElement>, status: { id: string; kind: StatusKind }) => {
-    if (!dragging.current) return;
-    e.preventDefault();
-    const cards = [...e.currentTarget.querySelectorAll<HTMLElement>('[data-card]')].filter((card) => card.dataset.card !== dragging.current);
-    const below = status.kind === 'done' ? undefined : cards.find((card) => { const box = card.getBoundingClientRect(); return e.clientY < box.top + box.height / 2; });
-    const beforeId = below?.dataset.card ?? null;
-    setDrop((current) => (current?.statusId === status.id && current.beforeId === beforeId ? current : { statusId: status.id, beforeId }));
+  const drag: Drag = {
+    task: dragging, lifted, drop, setDrop,
+    // 끌기 시작한 순간에 모양을 바꾸면 끌기가 취소되는 브라우저가 있어 한 박자 늦춘다.
+    start: (task) => { dragging.current = task; setTimeout(() => setLifted(task.id)); },
+    end: () => { dragging.current = null; setLifted(null); setDrop(null); },
   };
 
   return (
@@ -134,56 +121,31 @@ export function Board({ project }: { project: ProjectDetail }) {
           {bundle && project.canEdit && <BundleEditor key={bundle.id} projectId={project.id} bundle={bundle} onDeleted={leaveBundle} />}
           <div className="self-center"><ProjectSettingsLink project={project} /></div>
         </div>
-        <Kinds project={project} tasks={all} counted={inBundle.filter(byWho)} chosen={types} toggle={toggleType} clear={() => setTypes([])} direct={width < 720 ? 2 : width < 1460 ? 4 : 6} />      </header>
-      <People project={project} meId={me?.id} tasks={inBundle.filter(byType)} who={who} choose={(next) => setWho(next === who ? undefined : next)} room={width - 56} />
+        <Kinds project={project} counts={summary.data?.types ?? []} chosen={types} toggle={toggleType} clear={() => setTypes([])} direct={width < 720 ? 2 : width < 1460 ? 4 : 6} />
+      </header>
+      <People project={project} meId={me?.id} rows={summary.data?.people ?? []} who={who} choose={(next) => setWho(next === who ? undefined : next)} room={width - 56} />
       <div className="flex h-11 shrink-0 items-center gap-1.5 overflow-hidden px-7 whitespace-nowrap text-muted">
         {active ? (
           <>
-            <span className="mr-1.5 font-semibold text-ink">업무 {shown.length}개</span>
+            <span className="mr-1.5 font-semibold text-ink">업무 {total}개</span>
             {bundleName && <Chip label={bundleName} remove={leaveBundle} />}
             {who !== undefined && <Chip label={whoName ?? ''} remove={() => setWho(undefined)} />}
             {project.types.filter((t) => types.includes(t.id)).map((t) => <Chip key={t.id} label={t.name} mark={<TypeMark name={t.name} />} remove={() => toggleType(t.id)} />)}
             <button type="button" className="h-7 rounded-[5px] px-2 font-semibold text-ink underline underline-offset-[3px] hover:bg-mist" onClick={clear}>모두 지우기</button>
           </>
-        ) : `업무 ${shown.length}개를 모두 보고 있습니다`}
-        <ErrorText error={open.error ?? done.error} />
+        ) : summary.data && `업무 ${total}개를 모두 보고 있습니다`}
+        <ErrorText error={summary.error} />
       </div>
       <div ref={lanes} className="relative grid min-h-0 flex-1 auto-cols-[minmax(238px,1fr)] grid-flow-col grid-rows-[minmax(0,1fr)] overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {project.statuses.map((status, index) => {
-          const list = laneOf(status);
-          const target = drop?.statusId === status.id && status.kind !== 'done' ? drop : null;
-          // 놓일 자리를 카드 한 장만 한 빈칸으로 보인다.
-          const slot = <li key="slot" aria-hidden className="grid h-[72px] shrink-0 place-items-center rounded border-2 border-dashed border-accent bg-now-soft text-[13px] font-semibold text-ink">여기에 놓기</li>;
-          const first = index === 0 ? 'pl-7' : '';
-          return (
-            <section
-              key={status.id} aria-label={status.name}
-              onDragOver={(e) => onDragOver(e, status)} onDrop={(e) => { e.preventDefault(); onDrop(status); }}
-              className={`flex min-h-0 min-w-0 flex-col ${LANE[status.kind]} ${drop?.statusId === status.id ? 'shadow-[inset_0_0_0_3px_var(--color-accent)]' : ''}`}
-            >
-              <h2 className={`flex h-10 shrink-0 items-center justify-between px-4 text-[15px] font-bold tracking-[-0.015em] ${first} ${HEAD[status.kind]}`}>
-                {status.name}<span className="font-semibold">{list.length}{status.kind === 'done' && done.hasNextPage ? '+' : ''}</span>
-              </h2>
-              <ul className={`flex flex-1 flex-col gap-[7px] overflow-y-auto px-3 pt-3 pb-6 ${first}`}>
-                {status.kind === 'todo' && project.canEdit && <QuickCard project={project} who={who} whoName={whoName} typeId={types[0]} bundle={bundle} active={active} />}
-                {list.flatMap((task) => [
-                  target?.beforeId === task.id ? slot : null,
-                  <Card
-                    key={task.id} task={task} project={project} today={today} showBundle={!bundleKey} open={opened === task.id}
-                    busy={lifted === task.id || (move.isPending && move.variables.id === task.id)} moveTo={moveTo}
-                    // 끌기 시작한 순간에 모양을 바꾸면 끌기가 취소되는 브라우저가 있어 한 박자 늦춘다.
-                    onDrag={(id) => { dragging.current = id; setTimeout(() => setLifted(id)); }}
-                    onDragEnd={() => { dragging.current = null; setLifted(null); setDrop(null); }}
-                  />,
-                ])}
-                {target?.beforeId === null && slot}
-                {status.kind === 'done' && <li><MoreButton query={done} /></li>}
-                {!list.length && status.kind !== 'todo' && shown.length > 0 && <li className="px-0.5 py-2 text-muted">이 상태인 업무가 없습니다.</li>}
-              </ul>
-            </section>
-          );
-        })}
-        {active && !shown.length && (
+        {project.statuses.map((status, index) => (
+          <Lane
+            key={status.id} project={project} status={status} first={index === 0} filter={filter} today={today} opened={opened} showBundle={!bundleKey}
+            count={summary.data?.columns.find((column) => column.statusId === status.id)?.count ?? 0} anyShown={total > 0}
+            drag={drag} busyId={move.isPending ? move.variables.id : null} moveTo={moveTo}
+            quick={status.kind === 'todo' && project.canEdit ? <QuickCard project={project} who={who} whoName={whoName} typeId={types[0]} bundle={bundle} active={active} /> : null}
+          />
+        ))}
+        {active && summary.data && !total && (
           <div className="pointer-events-none absolute inset-x-0 top-40 flex flex-col items-center px-6 text-center">
             <h3 className="text-lg font-bold tracking-[-0.02em]">조건에 맞는 업무가 없습니다</h3>
             <p className="mt-1.5 text-[#4e4c47]">조건을 빼거나, 할 일 칸에 제목을 적어 이 조건으로 등록하세요.</p>
@@ -193,6 +155,76 @@ export function Board({ project }: { project: ProjectDetail }) {
       </div>
       <ScrollBar target={lanes} />
     </div>
+  );
+}
+
+interface LaneProps {
+  project: ProjectDetail; status: ProjectDetail['statuses'][number]; first: boolean; filter: BoardFilter; today: string; opened: string | null; showBundle: boolean;
+  /** 이 칸의 업무 수. 아직 읽지 않은 카드도 센 수다. */
+  count: number;
+  /** 다른 칸에라도 보이는 업무가 있는지. 없으면 화면 가운데에 안내가 따로 나온다. */
+  anyShown: boolean;
+  drag: Drag; busyId: string | null; moveTo: (task: Task, statusId: string, place?: Place) => void; quick: React.ReactNode;
+}
+
+/** 현황판의 한 칸. 카드를 놓인 순서대로 50건씩 읽고, 아래의 "더 보기"로 이어 읽는다. 완료 칸은 최근에 끝낸 순이다. */
+function Lane({ project, status, first, filter, today, opened, showBundle, count, anyShown, drag, busyId, moveTo, quick }: LaneProps) {
+  const query = useColumn(project.id, status.id, filter);
+  const list = query.data ?? [];
+  // 완료 칸은 자리를 정하지 않는다.
+  const placed = status.kind !== 'done';
+  const target = placed && drag.drop?.statusId === status.id ? drag.drop : null;
+  const pad = first ? 'pl-7' : '';
+  /** 끄는 동안 마우스 위치로 놓을 자리를 정한다. 카드의 위쪽 절반에 있으면 그 카드 앞이다. */
+  const onDragOver = (e: React.DragEvent<HTMLElement>) => {
+    const lifted = drag.task.current;
+    if (!lifted) return;
+    e.preventDefault();
+    const cards = [...e.currentTarget.querySelectorAll<HTMLElement>('[data-card]')].filter((card) => card.dataset.card !== lifted.id);
+    const below = placed ? cards.find((card) => { const box = card.getBoundingClientRect(); return e.clientY < box.top + box.height / 2; }) : undefined;
+    const beforeId = below?.dataset.card ?? null;
+    drag.setDrop((current) => (current?.statusId === status.id && current.beforeId === beforeId ? current : { statusId: status.id, beforeId }));
+  };
+  const onDrop = (e: React.DragEvent<HTMLElement>) => {
+    e.preventDefault();
+    const task = drag.task.current;
+    const beforeId = target?.beforeId ?? null;
+    drag.end();
+    if (!task) return;
+    if (!placed) return moveTo(task, status.id);
+    // 제자리에 놓았으면 아무것도 하지 않는다.
+    const at = list.findIndex((each) => each.id === task.id);
+    if (task.status.id === status.id && at >= 0 && (list[at + 1]?.id ?? null) === beforeId) return;
+    if (beforeId !== null) return moveTo(task, status.id, { beforeId });
+    // 보이는 카드의 맨 아래에 놓았다. 아직 읽지 않은 카드가 더 있을 수 있으므로 마지막으로 보이는 카드 바로 뒤에 놓는다.
+    const last = list.filter((each) => each.id !== task.id).at(-1);
+    moveTo(task, status.id, last ? { afterId: last.id } : { beforeId: null });
+  };
+  // 놓일 자리를 카드 한 장만 한 빈칸으로 보인다.
+  const slot = <li key="slot" aria-hidden className="grid h-[72px] shrink-0 place-items-center rounded border-2 border-dashed border-accent bg-now-soft text-[13px] font-semibold text-ink">여기에 놓기</li>;
+  return (
+    <section
+      aria-label={status.name} onDragOver={onDragOver} onDrop={onDrop}
+      className={`flex min-h-0 min-w-0 flex-col ${LANE[status.kind]} ${drag.drop?.statusId === status.id ? 'shadow-[inset_0_0_0_3px_var(--color-accent)]' : ''}`}
+    >
+      <h2 className={`flex h-10 shrink-0 items-center justify-between px-4 text-[15px] font-bold tracking-[-0.015em] ${pad} ${HEAD[status.kind]}`}>
+        {status.name}<span className="font-semibold">{count}</span>
+      </h2>
+      <ul className={`flex flex-1 flex-col gap-[7px] overflow-y-auto px-3 pt-3 pb-6 ${pad}`}>
+        {quick}
+        {list.flatMap((task) => [
+          target?.beforeId === task.id ? slot : null,
+          <Card
+            key={task.id} task={task} project={project} today={today} showBundle={showBundle} open={opened === task.id}
+            busy={drag.lifted === task.id || busyId === task.id} moveTo={moveTo} onDrag={() => drag.start(task)} onDragEnd={drag.end}
+          />,
+        ])}
+        {target?.beforeId === null && slot}
+        {query.error ? <li><ErrorText error={query.error} /></li> : null}
+        <li className="empty:hidden"><MoreButton query={query} /></li>
+        {query.data && !list.length && !quick && anyShown && <li className="px-0.5 py-2 text-muted">이 상태인 업무가 없습니다.</li>}
+      </ul>
+    </section>
   );
 }
 
@@ -259,13 +291,14 @@ function BundleEditor({ projectId, bundle, onDeleted }: { projectId: string; bun
 }
 
 interface KindsProps {
-  project: ProjectDetail; tasks: Task[]; counted: Task[]; chosen: string[]; toggle: (id: string) => void; clear: () => void; direct: number;
+  project: ProjectDetail; counts: BoardSummary['types']; chosen: string[]; toggle: (id: string) => void; clear: () => void; direct: number;
 }
 
 /** 많이 쓰는 유형 몇 개만 꺼내 두고 나머지는 접는다. 고른 유형은 접혀 있어도 꺼낸다. */
-function Kinds({ project, tasks, counted, chosen, toggle, clear, direct }: KindsProps) {
-  const count = (list: Task[], id: string) => list.filter((task) => task.type.id === id).length;
-  const ranked = [...project.types].sort((a, b) => count(tasks, b.id) - count(tasks, a.id));
+function Kinds({ project, counts, chosen, toggle, clear, direct }: KindsProps) {
+  const of = (id: string) => counts.find((row) => row.typeId === id);
+  // 많이 쓰는 순서는 거르지 않은 수로 정해, 조건을 바꿔도 자리가 바뀌지 않게 한다.
+  const ranked = [...project.types].sort((a, b) => (of(b.id)?.total ?? 0) - (of(a.id)?.total ?? 0));
   const top = ranked.length <= direct + 1 ? ranked : ranked.slice(0, direct);
   const visible = [...top, ...ranked.filter((t) => !top.includes(t) && chosen.includes(t.id))];
   const folded = ranked.length - visible.length;
@@ -291,7 +324,7 @@ function Kinds({ project, tasks, counted, chosen, toggle, clear, direct }: Kinds
                   return (
                     <button key={t.id} type="button" role="menuitemcheckbox" aria-checked={on} className={`${MENU_ITEM} aria-checked:font-bold`} onClick={() => toggle(t.id)}>
                       <span className={`grid size-4 shrink-0 place-items-center rounded-[3px] border-[1.5px] text-white ${on ? 'border-accent bg-accent' : 'border-edge'}`}>{on && <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-3.5"><path d="m3.5 8.5 3 3 6-7" /></svg>}</span>
-                      <TypeLabel name={t.name} /><span className="ml-auto pl-3 font-normal text-muted">{count(counted, t.id)}</span>
+                      <TypeLabel name={t.name} /><span className="ml-auto pl-3 font-normal text-muted">{of(t.id)?.count ?? 0}</span>
                     </button>
                   );
                 })}
@@ -305,13 +338,16 @@ function Kinds({ project, tasks, counted, chosen, toggle, clear, direct }: Kinds
   );
 }
 
-interface PeopleProps { project: ProjectDetail; meId?: string; tasks: Task[]; who: Who; choose: (who: Who) => void; room: number }
+interface PeopleProps { project: ProjectDetail; meId?: string; rows: BoardSummary['people']; who: Who; choose: (who: Who) => void; room: number }
 
 /** 담당자별로 일이 어디에 몰려 있는지 보이고, 누르면 그 사람 업무만 남긴다. 나를 먼저, 그다음은 남은 업무가 많은 사람부터 둔다. */
-function People({ project, meId, tasks, who, choose, room }: PeopleProps) {
+function People({ project, meId, rows, who, choose, room }: PeopleProps) {
   const [find, setFind] = useState('');
-  const of = (id: string | null) => tasks.filter((task) => (task.assignee?.id ?? null) === id);
-  const left = (id: string) => of(id).filter((task) => !task.completedAt).length;
+  /** id가 undefined면 모든 사람을 합친 수 */
+  const count = (id: Who, statusId: string) => rows.reduce((sum, row) => (row.statusId === statusId && (id === undefined || row.assigneeId === id) ? sum + row.count : sum), 0);
+  const countsOf = (id: Who) => project.statuses.map((status) => ({ ...status, n: count(id, status.id) }));
+  const sum = (counts: { n: number }[]) => counts.reduce((total, each) => total + each.n, 0);
+  const left = (id: string) => sum(countsOf(id).filter((status) => status.kind !== 'done'));
   const ranked = [...project.members].sort((a, b) => Number(b.id === meId) - Number(a.id === meId) || left(b.id) - left(a.id));
   // 전체(136)와 담당자 없음(114) 자리를 빼고 한 사람에 114씩 준다. 모자라면 "더 보기"(116)로 접는다.
   const space = room - 136 - 114;
@@ -320,26 +356,25 @@ function People({ project, meId, tasks, who, choose, room }: PeopleProps) {
   const chosen = ranked.find((m) => m.id === who);
   if (chosen && !visible.includes(chosen)) visible[visible.length - 1] = chosen;
   const person = (id: Who, name: string) => {
-    // 완료에 가까운 상태의 업무부터 놓는다.
-    const depth = (task: Task) => project.statuses.findIndex((s) => s.id === task.status.id);
-    const list = (id === undefined ? tasks : of(id)).toSorted((a, b) => depth(b) - depth(a));
-    const counts = project.statuses.map((s) => ({ ...s, n: list.filter((task) => task.status.id === s.id).length }));
+    const counts = countsOf(id);
+    const total = sum(counts);
     const pressed = who === id;
     return (
       <button
         key={id ?? 'none'} type="button" aria-pressed={pressed} onClick={() => choose(id)}
-        aria-label={`${name}, 업무 ${list.length}개, ${counts.map((c) => `${c.name} ${c.n}`).join(', ')}`}
+        aria-label={`${name}, 업무 ${total}개, ${counts.map((c) => `${c.name} ${c.n}`).join(', ')}`}
         className={`relative min-w-0 pt-1 pb-3.5 text-left after:absolute after:right-2.5 after:bottom-0 after:left-0 after:h-[3px] hover:after:bg-[#c4c2be] ${pressed ? 'after:bg-accent hover:after:bg-accent' : ''}`}
       >
         <span className="flex h-6 items-center gap-1.5 whitespace-nowrap">
           {id !== undefined && (id === null ? <span className="size-[22px] shrink-0 rounded-full border border-dashed border-edge" /> : <Avatar name={name} mine={id === meId} />)}
           <b className={`truncate text-[15px] tracking-[-0.015em] ${pressed ? 'font-extrabold' : 'font-semibold'}`}>{name}</b>
-          <span className="text-muted">{list.length}</span>
+          <span className="text-muted">{total}</span>
         </span>
         <span className="mt-2 flex h-4 items-center gap-[3px] text-[13px] text-muted">
-          {!list.length ? '없음' : id === undefined || list.length > 6
+          {!total ? '없음' : id === undefined || total > 6
             ? counts.filter((c) => id === undefined || c.n).map((c) => <span key={c.id} title={c.name} className="mr-1.5 flex items-center gap-1"><StatusMark kind={c.kind} className="size-3.5" />{c.n}</span>)
-            : list.map((task) => <StatusMark key={task.id} kind={task.status.kind} className="size-3.5" />)}
+            // 업무가 적으면 한 건을 한 칸으로, 완료에 가까운 것부터 놓는다.
+            : counts.toReversed().flatMap((c) => Array.from({ length: c.n }, (_, i) => <StatusMark key={c.id + i} kind={c.kind} className="size-3.5" />))}
         </span>
       </button>
     );
@@ -362,7 +397,7 @@ function People({ project, meId, tasks, who, choose, room }: PeopleProps) {
                 <input autoFocus aria-label="이름으로 찾기" placeholder="이름으로 찾기" autoComplete="off" className="mb-[5px] h-9 w-full rounded border border-edge px-2.5" value={find} onChange={(e) => setFind(e.target.value)} />
                 {hits.map((m) => (
                   <button key={m.id} type="button" role="menuitemradio" aria-checked={who === m.id} className={`${MENU_ITEM} aria-checked:font-bold`} onClick={() => { close(); setFind(''); choose(m.id); }}>
-                    <Avatar name={m.name} mine={m.id === meId} />{m.name}<span className="ml-auto pl-3 font-normal text-muted">{of(m.id).length}</span>
+                    <Avatar name={m.name} mine={m.id === meId} />{m.name}<span className="ml-auto pl-3 font-normal text-muted">{sum(countsOf(m.id))}</span>
                   </button>
                 ))}
                 {!hits.length && <p className="px-2.5 py-2 text-muted">찾는 이름이 없습니다</p>}

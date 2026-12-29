@@ -1,7 +1,7 @@
 import type {
-  Activity, BundleList, Unread, CreateTaskBody, Invite, Me, Page, ProjectDetail, ProjectSummary, Task, UpdateTaskBody, User,
+  Activity, BoardSummary, BundleList, Unread, CreateTaskBody, Invite, Me, Page, ProjectDetail, ProjectSummary, Task, UpdateTaskBody, User,
 } from '@ilgam/contract';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
 
 export const useMe = () => useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/me') });
@@ -30,9 +30,35 @@ function usePages<T>(key: unknown[], path: string) {
   });
 }
 
-/** 현황판에 놓을 남은 업무 전부. 업무가 바뀌면 함께 새로 읽도록 업무 목록과 같은 열쇠 아래에 둔다. */
-export const useBoard = (projectId: string) =>
-  useQuery({ queryKey: ['tasks', 'list', 'board', projectId], queryFn: () => api<Page<Task>>(`/projects/${projectId}/board`), select: (page) => page.items });
+/** 현황판을 거르는 조건. none은 묶음에 넣지 않았거나 담당자가 없는 업무다. */
+export interface BoardFilter { bundleId?: string; assigneeId?: string; typeIds?: string[] }
+
+const boardParams = ({ bundleId, assigneeId, typeIds }: BoardFilter) => {
+  const params = new URLSearchParams();
+  if (bundleId) params.set('bundleId', bundleId);
+  if (assigneeId) params.set('assigneeId', assigneeId);
+  if (typeIds?.length) params.set('typeIds', typeIds.join(','));
+  return params;
+};
+
+/** 현황판의 칸별, 사람별, 유형별 업무 수. 업무가 바뀌면 함께 새로 읽도록 업무 목록과 같은 열쇠 아래에 둔다. */
+export const useBoardSummary = (projectId: string, filter: BoardFilter) => {
+  const query = boardParams(filter).toString();
+  return useQuery({
+    queryKey: ['tasks', 'list', 'board', projectId, query],
+    queryFn: () => api<BoardSummary>(`/projects/${projectId}/board${query && `?${query}`}`),
+    // 조건을 바꾸는 동안 숫자가 비었다가 차지 않게 한다.
+    placeholderData: keepPreviousData,
+  });
+};
+
+/** 현황판 한 칸의 카드. 놓인 순서대로 50건씩 읽는다. */
+export const useColumn = (projectId: string, statusId: string, filter: BoardFilter) => {
+  const params = boardParams(filter);
+  params.set('projectId', projectId);
+  params.set('column', statusId);
+  return usePages<Task>(['tasks', 'list', 'column', params.toString()], `/tasks?${params}`);
+};
 
 /** 묶음과 묶음별 업무 수. 업무가 바뀌면 수도 바뀌므로 업무 목록과 같은 열쇠 아래에 둔다. */
 export const useBundles = (projectId: string | undefined) =>
@@ -78,7 +104,7 @@ export function useUpdateTask(id: string) {
 export function useMoveTask() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...body }: { id: string; statusId?: string; beforeId?: string | null }) => api<Task>(`/tasks/${id}`, 'PATCH', body),
+    mutationFn: ({ id, ...body }: { id: string; statusId?: string; beforeId?: string | null; afterId?: string }) => api<Task>(`/tasks/${id}`, 'PATCH', body),
     onSuccess: (task) => {
       client.setQueryData(['tasks', 'detail', task.id], task);
       void client.invalidateQueries({ queryKey: ['activities', `/tasks/${task.id}/activities`] });
