@@ -90,6 +90,14 @@ function afterTime(column: typeof tasks.completedAt | typeof tasks.deletedAt, cu
   return sql`(${column}, ${tasks.id}) < (${at}::timestamptz, ${id}::uuid)`;
 }
 
+/** 현황판에 놓을 남은 업무 전부. 쪽을 나누지 않고 한 번에, 칸 안에서 놓인 순서대로 준다. */
+export async function listBoard(db: Executor, user: CurrentUser, projectId: string): Promise<Task[]> {
+  const rows = await select(db, user)
+    .where(and(visible(user), eq(tasks.projectId, projectId), isNull(tasks.deletedAt), isNull(tasks.completedAt)))
+    .orderBy(tasks.statusId, tasks.boardOrder, desc(tasks.createdAt), desc(tasks.id));
+  return rows.map((row) => toTask(user, row));
+}
+
 export async function listTasks(
   db: Executor,
   user: CurrentUser,

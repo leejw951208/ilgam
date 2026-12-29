@@ -1,6 +1,6 @@
 import {
   type Activity, type Change, createProjectBody, type CreateProjectBody, cursorQuery, memberBody, type Page, type ProjectDetail,
-  type ProjectMember, type ProjectSummary, type Role, updateProjectBody, type UpdateProjectBody,
+  type ProjectMember, type Task, type ProjectSummary, type Role, updateProjectBody, type UpdateProjectBody,
 } from '@ilgam/contract';
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { and, asc, eq, isNotNull, isNull, or } from 'drizzle-orm';
@@ -12,6 +12,7 @@ import { IdPipe, ZodPipe } from '../common/pipes.js';
 import { DB, type Db, type Executor } from '../db/db.js';
 import { activityLogs, projectMembers, projects, projectStatuses, projectTypes, users } from '../db/schema.js';
 import { canEdit, canManage, projectAccess } from './access.js';
+import { listBoard } from '../tasks/task-query.js';
 import { insertProject } from './insert-project.js';
 
 const ROLE_NAMES: Record<Role, string> = { manager: '프로젝트 관리자', member: '멤버' };
@@ -129,6 +130,13 @@ export class ProjectsController {
         action: 'project.member_removed', actorId: user.id, projectId: id, changes: [{ field: 'member', from: target.name, to: null }],
       });
     });
+  }
+
+  /** 현황판: 남은 업무를 한 번에 준다. 완료한 업무는 GET /tasks?done=true로 쪽을 나눠 읽는다. */
+  @Get(':id/board')
+  async board(@User() user: CurrentUser, @Param('id', IdPipe) id: string): Promise<Page<Task>> {
+    await projectAccess(this.db, user, id);
+    return { items: await listBoard(this.db, user, id), nextCursor: null };
   }
 
   @Get(':id/activities')
