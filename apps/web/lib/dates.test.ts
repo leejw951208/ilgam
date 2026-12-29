@@ -2,6 +2,7 @@ import type { Task } from '@ilgam/contract';
 import { describe, expect, it } from 'vitest';
 import { daysLeft, formatDate, formatWhen, groupByDue, seoulDate } from './dates';
 import { isComposingEnter } from './ime';
+import { ro } from './korean';
 
 describe('seoulDate', () => {
   it('한국 시간 자정을 기준으로 날짜가 바뀐다', () => {
@@ -39,6 +40,12 @@ describe('groupByDue', () => {
     const groups = groupByDue([task('2026-12-28'), task('2026-12-29'), task('2027-01-01'), task(null)], '2026-12-29');
     expect(groups.map((g) => [g.label, g.tasks.length])).toEqual([['지난 마감', 1], ['오늘', 1], ['앞으로', 1], ['마감일 없음', 1]]);
     expect(groupByDue([task(null)], '2026-12-29').map((g) => g.label)).toEqual(['마감일 없음']);
+  });
+});
+
+describe('ro', () => {
+  it('받침이 없거나 ㄹ이면 로, 그 밖에는 으로를 붙인다', () => {
+    expect(['완료', '할 일', '진행 중', '담당자 없음'].map(ro)).toEqual(['완료로', '할 일로', '진행 중으로', '담당자 없음으로']);
   });
 });
 

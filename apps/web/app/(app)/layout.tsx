@@ -27,7 +27,8 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     return <main className="p-6 text-center text-muted">{error && !(error instanceof ApiError && error.status === 401) ? <ErrorText error={error} /> : '불러오는 중…'}</main>;
   }
   // 업무 목록은 넓게, 글과 입력 칸이 있는 화면은 읽기 좋은 너비로 둔다.
-  const wide = path === '/' || /^\/projects\/[^/]+$/.test(path);
+  const board = /^\/projects\/[^/]+$/.test(path);
+  const width = board ? 'md:pt-0 md:pb-0' : path === '/' ? 'max-w-[1536px] md:pt-0 md:pb-12' : 'max-w-3xl md:pt-[22px] md:pb-12';
   return (
     <div className="md:grid md:grid-cols-[232px_minmax(0,1fr)]">
       <Sidebar me={me} />
@@ -42,7 +43,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         })}
       </nav>
       <ToastProvider>
-      <main className={`flex w-full flex-col gap-5 px-4 pt-5 pb-24 md:px-7 md:pb-12 ${wide ? 'max-w-[1536px] md:pt-0' : 'max-w-3xl md:pt-[22px]'}`}>
+      <main className={`flex w-full flex-col gap-5 px-4 pt-5 pb-24 md:px-7 ${width}`}>
         <Suspense>{children}</Suspense>
       </main>
       </ToastProvider>

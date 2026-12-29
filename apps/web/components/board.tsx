@@ -1,0 +1,409 @@
+'use client';
+
+import type { ProjectDetail, StatusKind, Task } from '@ilgam/contract';
+import Link from 'next/link';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { type FormEvent, type PointerEvent as ReactPointerEvent, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { daysLeft, formatDate, seoulDate } from '@/lib/dates';
+import { isComposingEnter } from '@/lib/ime';
+import { ro } from '@/lib/korean';
+import { useCreateTask, useMe, useMoveTask, useTasks } from '@/lib/queries';
+import { useToday } from '@/lib/use-today';
+import { Avatar, Icon, StatusMark, TypeLabel, TypeMark } from './marks';
+import { Popover } from './popover';
+import { useToast } from './toast';
+import { ErrorText, MoreButton } from './ui';
+
+const HEAD: Record<StatusKind, string> = { todo: 'bg-todo', in_progress: 'bg-now text-[#2c2503]', custom: 'bg-step text-white', done: 'bg-done text-white' };
+const LANE: Record<StatusKind, string> = { todo: 'bg-[#f7f7f6]', in_progress: 'bg-[#fcf7e4]', custom: 'bg-[#ebebe7]', done: 'bg-[#dcdcd6]' };
+const DEPTH: Record<StatusKind, number> = { todo: 0, in_progress: 1, custom: 2, done: 3 };
+const MENU_ITEM = 'flex min-h-[34px] w-full items-center gap-[9px] rounded px-2.5 text-left font-medium whitespace-nowrap hover:bg-now-soft';
+const NOBODY = '담당자 없음';
+
+/** undefined는 전체, null은 담당자 없음 */
+type Who = string | null | undefined;
+
+function useWidth() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(1200);
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setWidth(entry!.contentRect.width));
+    observer.observe(ref.current!);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, width] as const;
+}
+
+export function Board({ project }: { project: ProjectDetail }) {
+  const { data: me } = useMe();
+  const today = useToday();
+  const toast = useToast();
+  const opened = useSearchParams().get('task');
+  const open = useTasks({ projectId: project.id }, false);
+  const done = useTasks({ projectId: project.id }, true);
+  const move = useMoveTask();
+  const [who, setWho] = useState<Who>(undefined);
+  const [types, setTypes] = useState<string[]>([]);
+  // 끄는 중인 업무. 놓는 순간 바로 읽어야 해서 화면 상태와 따로 둔다.
+  const dragging = useRef<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const [root, width] = useWidth();
+  const lanes = useRef<HTMLDivElement>(null);
+
+  // 현황판은 남은 업무를 모두 보여야 하므로 끝까지 읽는다.
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = open;
+  useEffect(() => { if (hasNextPage && !isFetchingNextPage) void fetchNextPage(); }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+  // 상세를 열면 현황판이 좁아진다. 고른 카드가 가려지지 않게 그 칸까지 옮긴다.
+  useEffect(() => {
+    if (!opened) return;
+    const timer = setTimeout(() => document.querySelector(`[data-card="${opened}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), 60);
+    return () => clearTimeout(timer);
+  }, [opened]);
+
+  const all = useMemo(() => [...(open.data ?? []), ...(done.data ?? [])], [open.data, done.data]);
+  const byType = (task: Task) => !types.length || types.includes(task.type.id);
+  const byWho = (task: Task) => who === undefined || (task.assignee?.id ?? null) === who;
+  const shown = all.filter((task) => byType(task) && byWho(task));
+  const active = who !== undefined || types.length > 0;
+  const clear = () => { setWho(undefined); setTypes([]); };
+  // 고른 순서가 아니라 프로젝트에 정해진 순서로 둔다.
+  const toggleType = (id: string) => setTypes(project.types.filter((t) => (t.id === id) !== types.includes(t.id)).map((t) => t.id));
+  const whoName = who === null ? NOBODY : project.members.find((m) => m.id === who)?.name;
+
+  const moveTo = (task: Task, statusId: string) => {
+    const status = project.statuses.find((s) => s.id === statusId);
+    if (!status || task.status.id === statusId) return;
+    move.mutate({ id: task.id, statusId }, {
+      onSuccess: () => toast(`‘${task.title}’ 상태를 ${ro(status.name)} 바꿨습니다`),
+      onError: (error) => toast(error instanceof Error ? error.message : '상태를 바꾸지 못했습니다.'),
+    });
+  };
+  const drop = (statusId: string) => {
+    const task = all.find((t) => t.id === dragging.current);
+    dragging.current = null;
+    setOver(null);
+    if (task) moveTo(task, statusId);
+  };
+
+  return (
+    <div ref={root} className="-mx-7 flex h-dvh flex-col">
+      <header className="flex shrink-0 items-center justify-between gap-6 px-7 pt-[18px] pb-3">
+        <div className="flex min-w-0 items-baseline gap-3">
+          <h1 className="title truncate">{project.name}</h1>
+          <Link href={`/projects/${project.id}/settings`} className="shrink-0 text-[13px] text-muted underline underline-offset-4 hover:text-ink">{project.canManage ? '프로젝트 설정' : '멤버와 이력'}</Link>
+        </div>
+        <Kinds project={project} tasks={all} counted={all.filter(byWho)} chosen={types} toggle={toggleType} clear={() => setTypes([])} direct={width < 720 ? 2 : width < 1460 ? 4 : 6} />
+      </header>
+      <People project={project} meId={me?.id} tasks={all.filter(byType)} who={who} choose={(next) => setWho(next === who ? undefined : next)} room={width - 56} />
+      <div className="flex h-11 shrink-0 items-center gap-1.5 overflow-hidden px-7 whitespace-nowrap text-muted">
+        {active ? (
+          <>
+            <span className="mr-1.5 font-semibold text-ink">업무 {shown.length}개</span>
+            {who !== undefined && <Chip label={whoName ?? ''} remove={() => setWho(undefined)} />}
+            {project.types.filter((t) => types.includes(t.id)).map((t) => <Chip key={t.id} label={t.name} mark={<TypeMark name={t.name} />} remove={() => toggleType(t.id)} />)}
+            <button type="button" className="h-7 rounded-[5px] px-2 font-semibold text-ink underline underline-offset-[3px] hover:bg-mist" onClick={clear}>모두 지우기</button>
+          </>
+        ) : `업무 ${shown.length}개를 모두 보고 있습니다`}
+        <ErrorText error={open.error ?? done.error} />
+      </div>
+      <div ref={lanes} className="relative grid min-h-0 flex-1 auto-cols-[minmax(238px,1fr)] grid-flow-col grid-rows-[minmax(0,1fr)] overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {project.statuses.map((status, index) => {
+          const list = shown.filter((task) => task.status.id === status.id);
+          const first = index === 0 ? 'pl-7' : '';
+          return (
+            <section
+              key={status.id} aria-label={status.name}
+              onDragOver={(e) => { if (dragging.current) { e.preventDefault(); setOver(status.id); } }} onDrop={(e) => { e.preventDefault(); drop(status.id); }}
+              className={`flex min-h-0 min-w-0 flex-col ${LANE[status.kind]} ${over === status.id ? 'shadow-[inset_0_0_0_2px_var(--color-accent)]' : ''}`}
+            >
+              <h2 className={`flex h-10 shrink-0 items-center justify-between px-4 text-[15px] font-bold tracking-[-0.015em] ${first} ${HEAD[status.kind]}`}>
+                {status.name}<span className="font-semibold">{list.length}{status.kind === 'done' && done.hasNextPage ? '+' : ''}</span>
+              </h2>
+              <ul className={`flex flex-1 flex-col gap-[7px] overflow-y-auto px-3 pt-3 pb-6 ${first}`}>
+                {status.kind === 'todo' && project.canEdit && <QuickCard project={project} who={who} whoName={whoName} typeId={types[0]} active={active} />}
+                {list.map((task) => (
+                  <Card
+                    key={task.id} task={task} project={project} today={today} open={opened === task.id} busy={move.isPending && move.variables.id === task.id}
+                    moveTo={moveTo} onDrag={(id) => { dragging.current = id; }} onDragEnd={() => { dragging.current = null; setOver(null); }}
+                  />
+                ))}
+                {status.kind === 'done' && <li><MoreButton query={done} /></li>}
+                {!list.length && status.kind !== 'todo' && shown.length > 0 && <li className="px-0.5 py-2 text-muted">이 상태인 업무가 없습니다.</li>}
+              </ul>
+            </section>
+          );
+        })}
+        {active && !shown.length && (
+          <div className="pointer-events-none absolute inset-x-0 top-40 flex flex-col items-center px-6 text-center">
+            <h3 className="text-lg font-bold tracking-[-0.02em]">조건에 맞는 업무가 없습니다</h3>
+            <p className="mt-1.5 text-[#4e4c47]">조건을 빼거나, 할 일 칸에 제목을 적어 이 조건으로 등록하세요.</p>
+            <button type="button" className="btn pointer-events-auto mt-4" onClick={clear}>모두 지우기</button>
+          </div>
+        )}
+      </div>
+      <ScrollBar target={lanes} />
+    </div>
+  );
+}
+
+const Chip = ({ label, mark, remove }: { label: string; mark?: React.ReactNode; remove: () => void }) => (
+  <button type="button" aria-label={`${label} 조건 빼기`} className="inline-flex h-7 items-center gap-1.5 rounded-[5px] bg-now-soft pr-1.5 pl-2.5 font-semibold text-ink hover:bg-[#f5e39c]" onClick={remove}>
+    {mark}{label}<Icon name="close" className="size-3" />
+  </button>
+);
+
+interface KindsProps {
+  project: ProjectDetail; tasks: Task[]; counted: Task[]; chosen: string[]; toggle: (id: string) => void; clear: () => void; direct: number;
+}
+
+/** 많이 쓰는 유형 몇 개만 꺼내 두고 나머지는 접는다. 고른 유형은 접혀 있어도 꺼낸다. */
+function Kinds({ project, tasks, counted, chosen, toggle, clear, direct }: KindsProps) {
+  const count = (list: Task[], id: string) => list.filter((task) => task.type.id === id).length;
+  const ranked = [...project.types].sort((a, b) => count(tasks, b.id) - count(tasks, a.id));
+  const top = ranked.length <= direct + 1 ? ranked : ranked.slice(0, direct);
+  const visible = [...top, ...ranked.filter((t) => !top.includes(t) && chosen.includes(t.id))];
+  const folded = ranked.length - visible.length;
+  const kind = 'flex h-[34px] items-center gap-1.5 rounded-[5px] px-2.5 font-medium text-muted hover:bg-mist hover:text-ink aria-pressed:bg-ink aria-pressed:font-semibold aria-pressed:text-white';
+  return (
+    <div role="group" aria-label="유형으로 거르기" className="flex shrink-0 items-center gap-0.5 whitespace-nowrap">
+      <span aria-hidden className="mr-2 text-quiet">유형</span>
+      <button type="button" aria-pressed={!chosen.length} className={kind} onClick={clear}>전체</button>
+      {visible.map((t) => <button key={t.id} type="button" aria-pressed={chosen.includes(t.id)} className={kind} onClick={() => toggle(t.id)}><TypeMark name={t.name} />{t.name}</button>)}
+      {folded > 0 && (
+        <Popover
+          align="right" className="ml-1.5" menuClass="w-[340px] p-3"
+          buttonClass="flex h-[34px] items-center gap-1.5 rounded-[5px] border border-[#c4c2be] px-2.5 font-medium hover:border-accent hover:bg-now-soft aria-expanded:border-accent aria-expanded:bg-now-soft"
+          button={<>더 보기 {folded}<Icon name="down" className="size-3.5" /></>}
+        >
+          {() => (
+            <>
+              <p className="px-2 font-bold">모든 유형</p>
+              <p className="px-2 pb-2 text-[13px] text-muted">많이 쓰는 순서입니다. 여러 개를 고를 수 있습니다.</p>
+              <div className="grid grid-cols-2 gap-x-2 gap-y-1">
+                {ranked.map((t) => {
+                  const on = chosen.includes(t.id);
+                  return (
+                    <button key={t.id} type="button" role="menuitemcheckbox" aria-checked={on} className={`${MENU_ITEM} aria-checked:font-bold`} onClick={() => toggle(t.id)}>
+                      <span className={`grid size-4 shrink-0 place-items-center rounded-[3px] border-[1.5px] text-white ${on ? 'border-accent bg-accent' : 'border-edge'}`}>{on && <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-3.5"><path d="m3.5 8.5 3 3 6-7" /></svg>}</span>
+                      <TypeLabel name={t.name} /><span className="ml-auto pl-3 font-normal text-muted">{count(counted, t.id)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {chosen.length > 0 && <button type="button" role="menuitem" className={`${MENU_ITEM} mt-1.5 border-t border-line font-semibold`} onClick={clear}>선택 모두 지우기</button>}
+            </>
+          )}
+        </Popover>
+      )}
+    </div>
+  );
+}
+
+interface PeopleProps { project: ProjectDetail; meId?: string; tasks: Task[]; who: Who; choose: (who: Who) => void; room: number }
+
+/** 담당자별로 일이 어디에 몰려 있는지 보이고, 누르면 그 사람 업무만 남긴다. 나를 먼저, 그다음은 남은 업무가 많은 사람부터 둔다. */
+function People({ project, meId, tasks, who, choose, room }: PeopleProps) {
+  const [find, setFind] = useState('');
+  const of = (id: string | null) => tasks.filter((task) => (task.assignee?.id ?? null) === id);
+  const left = (id: string) => of(id).filter((task) => !task.completedAt).length;
+  const ranked = [...project.members].sort((a, b) => Number(b.id === meId) - Number(a.id === meId) || left(b.id) - left(a.id));
+  // 전체(136)와 담당자 없음(114) 자리를 빼고 한 사람에 114씩 준다. 모자라면 "더 보기"(116)로 접는다.
+  const space = room - 136 - 114;
+  const fits = ranked.length * 114 <= space ? ranked.length : Math.max(1, Math.floor((space - 116) / 114));
+  const visible = ranked.slice(0, fits);
+  const chosen = ranked.find((m) => m.id === who);
+  if (chosen && !visible.includes(chosen)) visible[visible.length - 1] = chosen;
+  const person = (id: Who, name: string) => {
+    const list = (id === undefined ? tasks : of(id)).toSorted((a, b) => DEPTH[b.status.kind] - DEPTH[a.status.kind]);
+    const counts = project.statuses.map((s) => ({ ...s, n: list.filter((task) => task.status.id === s.id).length }));
+    const pressed = who === id;
+    return (
+      <button
+        key={id ?? 'none'} type="button" aria-pressed={pressed} onClick={() => choose(id)}
+        aria-label={`${name}, 업무 ${list.length}개, ${counts.map((c) => `${c.name} ${c.n}`).join(', ')}`}
+        className={`relative min-w-0 pt-1 pb-3.5 text-left after:absolute after:right-2.5 after:bottom-0 after:left-0 after:h-[3px] hover:after:bg-[#c4c2be] ${pressed ? 'after:bg-accent hover:after:bg-accent' : ''}`}
+      >
+        <span className="flex h-6 items-center gap-1.5 whitespace-nowrap">
+          {id !== undefined && (id === null ? <span className="size-[22px] shrink-0 rounded-full border border-dashed border-edge" /> : <Avatar name={name} mine={id === meId} />)}
+          <b className={`truncate text-[15px] tracking-[-0.015em] ${pressed ? 'font-extrabold' : 'font-semibold'}`}>{name}</b>
+          <span className="text-muted">{list.length}</span>
+        </span>
+        <span className="mt-2 flex h-4 items-center gap-[3px] text-[13px] text-muted">
+          {!list.length ? '없음' : id === undefined || list.length > 6
+            ? counts.filter((c) => id === undefined || c.n).map((c) => <span key={c.id} title={c.name} className="mr-1.5 flex items-center gap-1"><StatusMark kind={c.kind} className="size-3.5" />{c.n}</span>)
+            : list.map((task) => <StatusMark key={task.id} kind={task.status.kind} className="size-3.5" />)}
+        </span>
+      </button>
+    );
+  };
+  return (
+    <div role="group" aria-label="담당자로 거르기" className="grid shrink-0 auto-cols-[minmax(114px,212px)] grid-flow-col grid-cols-[minmax(136px,212px)] border-b border-[#c4c2be] px-7">
+      {person(undefined, '담당자 전체')}
+      {visible.map((m) => person(m.id, m.name))}
+      {person(null, NOBODY)}
+      {ranked.length > visible.length && (
+        <Popover
+          align="right" className="self-start pt-1" menuClass="max-h-[60dvh] w-60 overflow-y-auto"
+          buttonClass="flex h-8 items-center gap-1.5 rounded-[5px] border border-[#c4c2be] px-2.5 font-medium whitespace-nowrap hover:border-accent hover:bg-now-soft aria-expanded:border-accent aria-expanded:bg-now-soft"
+          button={<>더 보기 {ranked.length - visible.length}<Icon name="down" className="size-3.5" /></>}
+        >
+          {(close) => {
+            const hits = ranked.filter((m) => m.name.includes(find.trim()));
+            return (
+              <>
+                <input autoFocus aria-label="이름으로 찾기" placeholder="이름으로 찾기" autoComplete="off" className="mb-[5px] h-9 w-full rounded border border-edge px-2.5" value={find} onChange={(e) => setFind(e.target.value)} />
+                {hits.map((m) => (
+                  <button key={m.id} type="button" role="menuitemradio" aria-checked={who === m.id} className={`${MENU_ITEM} aria-checked:font-bold`} onClick={() => { close(); setFind(''); choose(m.id); }}>
+                    <Avatar name={m.name} mine={m.id === meId} />{m.name}<span className="ml-auto pl-3 font-normal text-muted">{of(m.id).length}</span>
+                  </button>
+                ))}
+                {!hits.length && <p className="px-2.5 py-2 text-muted">찾는 이름이 없습니다</p>}
+              </>
+            );
+          }}
+        </Popover>
+      )}
+    </div>
+  );
+}
+
+interface QuickProps { project: ProjectDetail; who: Who; whoName?: string; typeId?: string; active: boolean }
+
+/** 제목만 적어 할 일 칸에 등록한다. 고른 담당자와 유형을 이어받는다. */
+function QuickCard({ project, who, whoName, typeId, active }: QuickProps) {
+  const { data: me } = useMe();
+  const create = useCreateTask();
+  const [title, setTitle] = useState('');
+  const sending = useRef(false);
+  const mine = project.members.some((m) => m.id === me?.id);
+  const type = project.types.find((t) => t.id === typeId) ?? project.types.find((t) => t.kind === 'other');
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (sending.current || !title.trim()) return;
+    sending.current = true;
+    try {
+      await create.mutateAsync({ title, projectId: project.id, ...(typeId && { typeId }), ...(who !== undefined && { assigneeId: who }) });
+      // 응답을 기다리는 동안 다음 업무를 적기 시작했으면 지우지 않는다.
+      setTitle((current) => (current === title ? '' : current));
+    } catch {
+      // 오류는 create.error로 보여 준다.
+    } finally {
+      sending.current = false;
+    }
+  };
+  return (
+    <li>
+      <form onSubmit={submit} className="flex h-10 items-center gap-2 rounded-[5px] border border-dashed border-edge px-3 hover:bg-surface focus-within:border-solid focus-within:border-accent focus-within:bg-surface">
+        <Icon name="plus" />
+        <input
+          aria-label="새 업무 제목" placeholder="제목을 적고 Enter" maxLength={200} className="h-full min-w-0 flex-1 text-[15px] outline-none placeholder:text-quiet"
+          value={title} onChange={(e) => setTitle(e.target.value)}
+          onKeyDown={(e) => { if (isComposingEnter({ key: e.key, keyCode: e.keyCode, isComposing: e.nativeEvent.isComposing })) e.preventDefault(); }}
+        />
+      </form>
+      {active && <p className="px-0.5 pt-[5px] text-[13px] text-muted">{ro([whoName ?? (mine ? me!.name : NOBODY), type?.name].filter(Boolean).join(', '))} 등록됩니다</p>}
+      <ErrorText error={create.error} />
+    </li>
+  );
+}
+
+interface CardProps {
+  task: Task; project: ProjectDetail; today: string; open: boolean; busy: boolean;
+  moveTo: (task: Task, statusId: string) => void; onDrag: (id: string) => void; onDragEnd: () => void;
+}
+
+function Card({ task, project, today, open, busy, moveTo, onDrag, onDragEnd }: CardProps) {
+  const path = usePathname();
+  const done = task.completedAt !== null;
+  const late = !done && task.dueDate !== null && task.dueDate < today;
+  const left = task.dueDate ? daysLeft(task.dueDate, today) : '';
+  const due = !task.dueDate ? '마감일 없음' : late ? left : left === '오늘' || left === '내일' ? `${left}까지` : formatDate(task.dueDate, today);
+  const assignee = task.assignee?.name ?? NOBODY;
+  const drag = {
+    'data-card': task.id, draggable: task.canEdit, onDragEnd,
+    onDragStart: (e: React.DragEvent) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', task.title); onDrag(task.id); },
+  };
+  const title = (style: string) => (
+    <Link
+      href={`${path}?task=${task.id}`} scroll={false} data-task={task.id} draggable={false}
+      className={`min-w-0 text-[15px] leading-[21px] tracking-[-0.015em] after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:rounded focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 ${style}`}
+    >
+      {task.title}
+    </Link>
+  );
+  const status = (align: 'left' | 'right', style: string) => (task.canEdit ? (
+    <Popover
+      align={align} label={`${task.title}, 상태 ${task.status.name}, 바꾸기`} className="z-1 shrink-0"
+      buttonClass={`grid size-[26px] place-items-center rounded-[5px] hover:bg-line ${style}`} button={<StatusMark kind={task.status.kind} />}
+    >
+      {(close) => project.statuses.map((s) => (
+        <button key={s.id} type="button" role="menuitemradio" aria-checked={s.id === task.status.id} className={`${MENU_ITEM} aria-checked:font-bold`} onClick={() => { close(); moveTo(task, s.id); }}>
+          <StatusMark kind={s.kind} />{s.name}
+        </button>
+      ))}
+    </Popover>
+  ) : <span className={`grid size-[26px] shrink-0 place-items-center ${style}`}><StatusMark kind={task.status.kind} /></span>);
+
+  // 끝난 업무는 카드가 아니라 줄로 줄인다.
+  if (done) {
+    return (
+      <li {...drag} className={`relative grid shrink-0 grid-cols-[26px_minmax(0,1fr)] gap-x-1 border-b border-[#b9b7b2] pt-1.5 pr-1.5 pb-[9px] ${open ? 'bg-surface' : 'hover:bg-[#d2cfca]'} ${busy ? 'opacity-50' : ''}`}>
+        {status('left', '-mt-0.5')}
+        {title('font-medium')}
+        <p className="col-start-2 mt-0.5 flex justify-between gap-2 text-[#4e4c47]"><span>{formatDate(seoulDate(new Date(task.completedAt!)), today)} 완료</span><span className="truncate">{assignee}</span></p>
+      </li>
+    );
+  }
+  return (
+    <li {...drag} className={`relative shrink-0 rounded border bg-surface px-3 py-[9px] ${open ? 'border-accent shadow-[inset_0_0_0_1px_var(--color-accent)]' : 'border-[#c4c2be] hover:border-accent'} ${busy ? 'opacity-50' : ''}`}>
+      <div className="flex items-start justify-between gap-1.5">{title('font-semibold')}{status('right', '-mt-[3px] -mr-[5px]')}</div>
+      <div className="mt-1 flex text-muted"><TypeLabel name={task.type.name} /></div>
+      <div className="mt-[7px] flex items-center justify-between gap-2 whitespace-nowrap text-muted">
+        <span className={`flex items-center gap-[5px] ${late ? 'font-bold text-late' : task.dueDate === today ? 'font-bold text-ink' : ''}`}>{late && <Icon name="flag" />}{due}</span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          {task.assignee ? <Avatar name={assignee} /> : <span className="size-[22px] shrink-0 rounded-full border border-dashed border-edge" />}
+          <span className="truncate">{assignee}</span>
+        </span>
+      </div>
+    </li>
+  );
+}
+
+/** 칸이 화면에 다 들어가지 않을 때 늘 보이는 가로 스크롤 막대 */
+function ScrollBar({ target }: { target: RefObject<HTMLDivElement | null> }) {
+  const [bar, setBar] = useState<{ left: number; width: number } | null>(null);
+  useEffect(() => {
+    const lanes = target.current!;
+    const update = () => {
+      if (lanes.scrollWidth <= lanes.clientWidth + 1) return setBar(null);
+      const track = lanes.clientWidth - 8;
+      setBar({ left: 4 + (track * lanes.scrollLeft) / lanes.scrollWidth, width: (track * lanes.clientWidth) / lanes.scrollWidth });
+    };
+    update();
+    lanes.addEventListener('scroll', update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(lanes);
+    return () => { lanes.removeEventListener('scroll', update); observer.disconnect(); };
+  }, [target]);
+  if (!bar) return null;
+  const drag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const lanes = target.current!;
+    const track = e.currentTarget;
+    const ratio = lanes.scrollWidth / (track.clientWidth - 8);
+    // 막대 바깥을 누르면 그 자리로 옮긴다.
+    if (e.target === track) lanes.scrollLeft += (e.clientX - track.getBoundingClientRect().left - bar.left - bar.width / 2) * ratio;
+    const from = e.clientX;
+    const start = lanes.scrollLeft;
+    track.setPointerCapture(e.pointerId);
+    const move = (m: PointerEvent) => { lanes.scrollLeft = start + (m.clientX - from) * ratio; };
+    const stop = () => { track.removeEventListener('pointermove', move); track.removeEventListener('pointerup', stop); track.removeEventListener('pointercancel', stop); };
+    track.addEventListener('pointermove', move);
+    track.addEventListener('pointerup', stop);
+    track.addEventListener('pointercancel', stop);
+  };
+  return (
+    <div aria-hidden onPointerDown={drag} className="relative h-[18px] shrink-0 touch-none border-t border-[#c4c2be] bg-mist">
+      <i className="absolute top-1 h-[9px] cursor-grab rounded-[5px] bg-edge hover:bg-muted" style={{ left: bar.left, width: bar.width }} />
+    </div>
+  );
+}
