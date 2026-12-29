@@ -5,7 +5,7 @@ import { Board } from '@/components/board';
 import { QuickAdd } from '@/components/quick-add';
 import { TaskList } from '@/components/task-list';
 import { TaskScreen } from '@/components/task-screen';
-import { ProjectTools } from '@/components/project-tools';
+import { ProjectBell, ProjectSettingsLink } from '@/components/project-tools';
 import { Loadable } from '@/components/ui';
 import { useBundles, useProject } from '@/lib/queries';
 
@@ -25,8 +25,8 @@ export default function ProjectPage() {
           <div className="flex flex-col gap-5 md:hidden">
             <div>
               <div className="flex items-start justify-between gap-3">
-                <h1 className="title">{project.name}</h1>
-                <ProjectTools project={project} align="right" />
+                <div className="flex min-w-0 items-center gap-1"><h1 className="title truncate">{project.name}</h1><ProjectSettingsLink project={project} /></div>
+                <ProjectBell projectId={id} />
               </div>
               {project.description && <p className="mt-1 whitespace-pre-wrap text-muted">{project.description}</p>}
             </div>

@@ -2,7 +2,7 @@
 
 import type { Activity, Change } from '@ilgam/contract';
 import { formatDate, formatWhen } from '@/lib/dates';
-import { useActivities } from '@/lib/queries';
+import { useActivities, useMe } from '@/lib/queries';
 import { useToday } from '@/lib/use-today';
 import { Avatar, Icon } from './marks';
 import { Loadable, MoreButton } from './ui';
@@ -76,29 +76,32 @@ function OneChange({ change }: { change: Change }) {
   );
 }
 
-function Item({ activity, today }: { activity: Activity; today: string }) {
+function Item({ activity, today, fresh }: { activity: Activity; today: string; fresh: boolean }) {
   const known = ACTIONS[activity.action];
   const one = !known && activity.changes.length === 1 ? activity.changes[0] : undefined;
   const object = one && OBJECT[one.field];
   const actor = activity.actor?.name;
   return (
-    <li className="grid gap-x-2.5 py-[7px] leading-[22px] sm:grid-cols-[98px_22px_minmax(0,1fr)]">
+    <li className={`grid gap-x-2.5 py-[7px] leading-[22px] sm:grid-cols-[98px_22px_minmax(0,1fr)] ${fresh ? '-mx-2 rounded bg-now-soft px-2' : ''}`}>
       <time className="text-quiet" dateTime={activity.createdAt}>{formatWhen(activity.createdAt, today)}</time>
       <span className="hidden sm:block">{actor && <Avatar name={actor} />}</span>
       <div className="min-w-0">
-        <p>{actor ? <><b className="font-semibold">{actor}</b> 님이 </> : '서버 명령으로 '}{known ?? (object ? `${object} 바꿨습니다` : '내용을 고쳤습니다')}</p>
+        <p>{fresh && <span className="sr-only">새 소식: </span>}{actor ? <><b className="font-semibold">{actor}</b> 님이 </> : '서버 명령으로 '}{known ?? (object ? `${object} 바꿨습니다` : '내용을 고쳤습니다')}</p>
         {one && object ? <OneChange change={one} /> : activity.changes.map((change, i) => <ChangeLine key={i} change={change} />)}
       </div>
     </li>
   );
 }
 
-export function ActivityList({ path }: { path: string }) {
+/** newAfter를 주면 그 번호 뒤에 생긴, 다른 사람이 바꾼 이력을 새 소식으로 칠한다. */
+export function ActivityList({ path, newAfter }: { path: string; newAfter?: number }) {
   const query = useActivities(path);
+  const { data: me } = useMe();
+  const fresh = (a: Activity) => newAfter !== undefined && Number(a.id) > newAfter && a.actor?.id !== me?.id;
   const today = useToday();
   return (
     <Loadable query={query}>
-      {query.data?.length ? <ul>{query.data.map((a) => <Item key={a.id} activity={a} today={today} />)}</ul> : <p className="text-muted">아직 이력이 없습니다.</p>}
+      {query.data?.length ? <ul>{query.data.map((a) => <Item key={a.id} activity={a} today={today} fresh={fresh(a)} />)}</ul> : <p className="text-muted">아직 이력이 없습니다.</p>}
       <MoreButton query={query} />
     </Loadable>
   );

@@ -1,5 +1,5 @@
 import type {
-  Activity, BundleList, CreateTaskBody, Invite, Me, Page, ProjectDetail, ProjectSummary, Task, UpdateTaskBody, User,
+  Activity, BundleList, Unread, CreateTaskBody, Invite, Me, Page, ProjectDetail, ProjectSummary, Task, UpdateTaskBody, User,
 } from '@ilgam/contract';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
@@ -38,6 +38,14 @@ export const useTasks = (filter: { projectId: string; bundleId?: string } | { as
   const query = new URLSearchParams({ ...filter, done: String(done) });
   return usePages<Task>(['tasks', 'list', query.toString()], `/tasks?${query}`);
 };
+
+/** 프로젝트 이력의 새 소식 수. 다른 사람이 바꾼 것을 알 수 있게 1분마다 다시 읽는다. */
+export const useUnread = (projectId: string) =>
+  useQuery({
+    queryKey: ['activities', `/projects/${projectId}/activities`, 'unread'],
+    queryFn: () => api<Unread>(`/projects/${projectId}/activities/unread`),
+    refetchInterval: 60_000,
+  });
 
 /** path 예: /activities, /projects/:id/activities, /tasks/:id/activities */
 export const useActivities = (path: string) => usePages<Activity>(['activities', path], path);

@@ -112,6 +112,13 @@ export const tasks = pgTable('tasks', {
   index().on(t.assigneeId, t.dueDate),
 ]);
 
+// 사용자가 프로젝트 이력을 어디까지 확인했는지. 그 뒤에 생긴 이력이 새 소식이다.
+export const projectReads = pgTable('project_reads', {
+  userId: uuid('user_id').notNull().references(() => users.id),
+  projectId: uuid('project_id').notNull().references(() => projects.id),
+  seenId: bigint('seen_id', { mode: 'number' }).notNull(),
+}, (t) => [primaryKey({ columns: [t.userId, t.projectId] })]);
+
 // 원본이 지워져도 이력은 남아야 하므로 project_id와 task_id에는 외래 키를 걸지 않는다.
 export const activityLogs = pgTable('activity_logs', {
   id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
