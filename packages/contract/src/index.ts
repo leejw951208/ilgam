@@ -154,4 +154,6 @@ export interface Task {
   canEdit: boolean;
 }
 export interface Change { field: string; from: string | null; to: string | null }
+/** count는 마지막으로 확인한 뒤 다른 사람이 바꾼 것의 수, seenId는 마지막으로 확인한 이력의 번호 */
+export interface Unread { count: number; seenId: number }
 export interface Activity { id: string; action: string; actor: { id: string; name: string } | null; changes: Change[]; createdAt: string }
