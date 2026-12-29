@@ -9,6 +9,7 @@ import { projectMembers, projects, projectStatuses, projectTypes, tasks, users }
 
 const myMembership = alias(projectMembers, 'my_membership');
 const assigneeMembership = alias(projectMembers, 'assignee_membership');
+const deleter = alias(users, 'deleter');
 
 function select(db: Executor, user: CurrentUser) {
   return db
@@ -19,6 +20,7 @@ function select(db: Executor, user: CurrentUser) {
       status: { id: projectStatuses.id, name: projectStatuses.name, kind: projectStatuses.kind },
       assigneeName: users.name,
       assigneeRole: assigneeMembership.role,
+      deleterName: deleter.name,
       myRole: myMembership.role,
     })
     .from(tasks)
@@ -27,6 +29,7 @@ function select(db: Executor, user: CurrentUser) {
     .innerJoin(projectStatuses, eq(projectStatuses.id, tasks.statusId))
     .leftJoin(users, eq(users.id, tasks.assigneeId))
     .leftJoin(assigneeMembership, and(eq(assigneeMembership.projectId, tasks.projectId), eq(assigneeMembership.userId, tasks.assigneeId)))
+    .leftJoin(deleter, eq(deleter.id, tasks.deletedBy))
     .leftJoin(myMembership, and(eq(myMembership.projectId, tasks.projectId), eq(myMembership.userId, user.id)))
     .$dynamic();
 }
@@ -35,7 +38,7 @@ type Row = Awaited<ReturnType<typeof select>>[number];
 
 const visible = (user: CurrentUser) => (user.isAdmin ? undefined : or(isNotNull(myMembership.role), eq(projects.isPublic, true)));
 
-const toTask = (user: CurrentUser, { task, project, type, status, assigneeName, assigneeRole, myRole }: Row): Task => ({
+const toTask = (user: CurrentUser, { task, project, type, status, assigneeName, assigneeRole, deleterName, myRole }: Row): Task => ({
   id: task.id,
   title: task.title,
   description: task.description,
@@ -48,16 +51,21 @@ const toTask = (user: CurrentUser, { task, project, type, status, assigneeName, 
   completedAt: task.completedAt?.toISOString() ?? null,
   createdAt: task.createdAt.toISOString(),
   updatedAt: task.updatedAt.toISOString(),
+  deletedAt: task.deletedAt?.toISOString() ?? null,
+  deletedBy: task.deletedBy ? { id: task.deletedBy, name: deleterName! } : null,
   canEdit: user.isAdmin || myRole !== null,
 });
 
-export async function findTask(db: Executor, user: CurrentUser, id: string): Promise<Task | null> {
-  const [row] = await select(db, user).where(and(eq(tasks.id, id), visible(user)));
+/** 휴지통에 있는 업무는 trashed로만 찾는다. */
+export async function findTask(db: Executor, user: CurrentUser, id: string, trashed = false): Promise<Task | null> {
+  const [row] = await select(db, user)
+    .where(and(eq(tasks.id, id), visible(user), trashed ? isNotNull(tasks.deletedAt) : isNull(tasks.deletedAt)));
   return row ? toTask(user, row) : null;
 }
 
 const openCursor = z.tuple([z.iso.date().nullable(), z.iso.datetime(), z.uuid()]);
-const doneCursor = z.tuple([z.iso.datetime(), z.uuid()]);
+// 완료 목록과 휴지통이 함께 쓴다.
+const timeCursor = z.tuple([z.iso.datetime(), z.uuid()]);
 
 function parse<S extends z.ZodType>(schema: S, cursor: string): z.output<S> {
   const result = schema.safeParse(decodeCursor(cursor));
@@ -74,27 +82,30 @@ function afterOpen(cursor: string): SQL {
     : sql`(${tasks.dueDate} > ${due}::date or ${tasks.dueDate} is null or (${tasks.dueDate} = ${due}::date and ${later}))`;
 }
 
-function afterDone(cursor: string): SQL {
-  const [completedAt, id] = parse(doneCursor, cursor);
-  return sql`(${tasks.completedAt}, ${tasks.id}) < (${completedAt}::timestamptz, ${id}::uuid)`;
+function afterTime(column: typeof tasks.completedAt | typeof tasks.deletedAt, cursor: string): SQL {
+  const [at, id] = parse(timeCursor, cursor);
+  return sql`(${column}, ${tasks.id}) < (${at}::timestamptz, ${id}::uuid)`;
 }
 
 export async function listTasks(
   db: Executor,
   user: CurrentUser,
-  query: { projectId?: string; assignee?: 'me'; done: boolean; cursor?: string },
+  query: { projectId?: string; assignee?: 'me'; done: boolean; deleted?: boolean; cursor?: string },
 ): Promise<Page<Task>> {
-  const { done, cursor } = query;
+  const { done, deleted = false, cursor } = query;
+  // 휴지통은 최근에 지운 순, 완료 목록은 최근에 끝낸 순이다.
+  const recent = deleted ? tasks.deletedAt : done ? tasks.completedAt : null;
   const rows = await select(db, user)
     .where(and(
       visible(user),
       query.projectId ? eq(tasks.projectId, query.projectId) : undefined,
       query.assignee ? eq(tasks.assigneeId, user.id) : undefined,
-      done ? isNotNull(tasks.completedAt) : isNull(tasks.completedAt),
-      cursor ? (done ? afterDone(cursor) : afterOpen(cursor)) : undefined,
+      deleted ? isNotNull(tasks.deletedAt) : isNull(tasks.deletedAt),
+      deleted ? undefined : done ? isNotNull(tasks.completedAt) : isNull(tasks.completedAt),
+      cursor ? (recent ? afterTime(recent, cursor) : afterOpen(cursor)) : undefined,
     ))
-    .orderBy(...(done
-      ? [desc(tasks.completedAt), desc(tasks.id)]
+    .orderBy(...(recent
+      ? [desc(recent), desc(tasks.id)]
       : [sql`${tasks.dueDate} asc nulls last`, desc(tasks.createdAt), desc(tasks.id)]))
     .limit(PAGE_SIZE + 1);
   const page = rows.slice(0, PAGE_SIZE);
@@ -102,7 +113,7 @@ export async function listTasks(
   return {
     items: page.map((row) => toTask(user, row)),
     nextCursor: rows.length > PAGE_SIZE && last
-      ? encodeCursor(done ? [last.completedAt, last.id] : [last.dueDate, last.createdAt, last.id])
+      ? encodeCursor(deleted ? [last.deletedAt, last.id] : done ? [last.completedAt, last.id] : [last.dueDate, last.createdAt, last.id])
       : null,
   };
 }

@@ -62,6 +62,24 @@ export function useUpdateTask(id: string) {
   });
 }
 
+export const useTrash = (projectId: string) =>
+  usePages<Task>(['tasks', 'list', 'trash', projectId], `/tasks?projectId=${projectId}&deleted=true`);
+
+/** 휴지통으로 옮긴다. */
+export function useRemoveTask() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api<void>(`/tasks/${id}`, 'DELETE'),
+    // 방금 지운 업무의 상세는 다시 읽지 않는다. 읽으면 "찾을 수 없습니다"가 잠깐 보인다.
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['tasks', 'list'] });
+      void client.invalidateQueries({ queryKey: ['activities'] });
+    },
+  });
+}
+export const useRestoreTask = () => useSave((id: string) => api<Task>(`/tasks/${id}/restore`, 'POST'), 'tasks');
+export const usePurgeTask = () => useSave((id: string) => api<void>(`/tasks/${id}/permanent`, 'DELETE'), 'tasks');
+
 /** 저장한 뒤 key로 시작하는 조회를 모두 새로 읽는다. */
 export function useSave<Body = void, Result = void>(request: (body: Body) => Promise<Result>, ...keys: string[]) {
   const client = useQueryClient();

@@ -5,9 +5,11 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { ActivityList } from '@/components/activity-list';
-import { ErrorText, Field, Loadable } from '@/components/ui';
+import { useToast } from '@/components/toast';
+import { ErrorText, Field, Loadable, MoreButton } from '@/components/ui';
 import { api, fieldError } from '@/lib/api';
-import { useMe, useProject, useSave, useUsers } from '@/lib/queries';
+import { formatWhen } from '@/lib/dates';
+import { useMe, useProject, usePurgeTask, useRestoreTask, useSave, useTrash, useUsers } from '@/lib/queries';
 
 export default function ProjectSettingsPage() {
   const { id } = useParams<{ id: string }>();
@@ -19,10 +21,11 @@ export default function ProjectSettingsPage() {
         <>
           <div>
             <Link href={`/projects/${id}`} className="text-sm text-muted underline underline-offset-4">{project.name}</Link>
-            <h1 className="mt-1 text-xl font-bold">{project.canManage ? '프로젝트 설정' : '멤버와 이력'}</h1>
+            <h1 className="title mt-1">{project.canManage ? '프로젝트 설정' : '멤버와 이력'}</h1>
           </div>
           {project.canManage && <InfoForm project={project} />}
           <Members project={project} />
+          {project.canManage && <Trash projectId={id} />}
           <section>
             <h2 className="heading mb-1.5">설정 이력</h2>
             <ActivityList path={`/projects/${id}/activities`} />
@@ -68,6 +71,42 @@ function InfoForm({ project }: { project: ProjectDetail }) {
         {save.isSuccess && <span role="status" className="text-sm text-ink">저장했습니다</span>}
       </div>
     </form>
+  );
+}
+
+function Trash({ projectId }: { projectId: string }) {
+  const query = useTrash(projectId);
+  const restore = useRestoreTask();
+  const purge = usePurgeTask();
+  const toast = useToast();
+  const busy = restore.isPending || purge.isPending;
+  return (
+    <section>
+      <h2 className="heading mb-1.5">휴지통</h2>
+      <Loadable query={query}>
+        {query.data?.length ? (
+          <ul className="panel divide-y divide-line">
+            {query.data.map((task) => (
+              <li key={task.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
+                <span className="min-w-0 flex-1">
+                  <span className="font-medium">{task.title}</span>
+                  <span className="block text-sm text-muted">{task.deletedBy?.name ?? '알 수 없는 사람'} 님이 {task.deletedAt && formatWhen(task.deletedAt)}에 삭제</span>
+                </span>
+                <button type="button" className="btn-text" aria-label={`${task.title} 되돌리기`} disabled={busy} onClick={() => restore.mutate(task.id, { onSuccess: () => toast('업무를 되돌렸습니다') })}>되돌리기</button>
+                <button
+                  type="button" className="btn-text" aria-label={`${task.title} 완전 삭제`} disabled={busy}
+                  onClick={() => { if (confirm(`‘${task.title}’ 업무를 완전히 삭제할까요? 되돌릴 수 없습니다.`)) purge.mutate(task.id); }}
+                >
+                  완전 삭제
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="text-muted">휴지통이 비어 있습니다.</p>}
+        <MoreButton query={query} />
+      </Loadable>
+      <ErrorText error={restore.error ?? purge.error} />
+    </section>
   );
 }
 

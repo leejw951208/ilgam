@@ -3,7 +3,7 @@ import {
   type ProjectMember, type ProjectSummary, type Role, updateProjectBody, type UpdateProjectBody,
 } from '@ilgam/contract';
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Query } from '@nestjs/common';
-import { and, asc, eq, isNotNull, isNull, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { User } from '../accounts/auth.guard.js';
 import type { CurrentUser } from '../accounts/sessions.js';
 import { listActivities, record } from '../common/activity.js';
@@ -136,7 +136,9 @@ export class ProjectsController {
     @User() user: CurrentUser, @Param('id', IdPipe) id: string, @Query(new ZodPipe(cursorQuery)) query: { cursor?: string },
   ): Promise<Page<Activity>> {
     await projectAccess(this.db, user, id);
-    return listActivities(this.db, and(eq(activityLogs.projectId, id), isNull(activityLogs.taskId)), query.cursor);
+    // 삭제한 업무는 그 업무의 이력을 열 수 없으므로, 삭제·되돌리기·완전 삭제는 프로젝트 이력에도 보인다.
+    const shown = or(isNull(activityLogs.taskId), inArray(activityLogs.action, ['task.deleted', 'task.restored', 'task.purged']));
+    return listActivities(this.db, and(eq(activityLogs.projectId, id), shown), query.cursor);
   }
 
   private requireAdminForManager(user: CurrentUser) {
