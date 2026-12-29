@@ -12,6 +12,13 @@ const ACTIONS: Record<string, string> = {
   'task.deleted': '업무를 휴지통으로 옮겼습니다',
   'task.restored': '휴지통의 업무를 되돌렸습니다',
   'task.purged': '업무를 완전히 삭제했습니다',
+  'status.created': '상태를 추가했습니다',
+  'status.renamed': '상태 이름을 바꿨습니다',
+  'status.reordered': '상태 순서를 바꿨습니다',
+  'status.deleted': '상태를 제거했습니다',
+  'type.created': '유형을 추가했습니다',
+  'type.renamed': '유형 이름을 바꿨습니다',
+  'type.deleted': '유형을 제거했습니다',
   'bundle.created': '묶음을 만들었습니다',
   'bundle.deleted': '묶음을 삭제했습니다',
   'project.created': '프로젝트를 만들었습니다',
@@ -28,6 +35,7 @@ const ACTIONS: Record<string, string> = {
 };
 const FIELDS: Record<string, string> = {
   title: '제목', description: '설명', type: '유형', status: '상태', bundle: '묶음', assignee: '담당자', dueDate: '마감일',
+  order: '순서', moved: '옮긴 업무',
   name: '이름', visibility: '공개 범위', member: '멤버', role: '역할', user: '대상', project: '프로젝트',
 };
 

@@ -47,6 +47,11 @@ export const updateBundleBody = z.object({
   description: z.string().max(2000, '2000자까지 입력할 수 있습니다.').optional(),
 });
 
+/** 프로젝트에 추가하는 상태나 유형 */
+export const optionBody = z.object({ name: required('이름을', 20) });
+export const reorderBody = z.object({ ids: z.array(uuid).max(50) });
+export const removeOptionQuery = z.object({ moveTo: uuid.optional() });
+
 export const createTaskBody = z.object({
   title: required('제목을', 200),
   projectId: uuid.optional(),
@@ -86,6 +91,7 @@ export type CreateProjectBody = z.input<typeof createProjectBody>;
 export type UpdateProjectBody = z.input<typeof updateProjectBody>;
 export type BundleBody = z.input<typeof bundleBody>;
 export type UpdateBundleBody = z.input<typeof updateBundleBody>;
+export type OptionBody = z.input<typeof optionBody>;
 export type CreateTaskBody = z.input<typeof createTaskBody>;
 export type UpdateTaskBody = z.input<typeof updateTaskBody>;
 
@@ -113,6 +119,7 @@ export interface LinkInfo { kind: 'invite' | 'reset'; expiresAt: string; loginId
 export interface Invite { id: string; createdAt: string; expiresAt: string; projects: { id: string; name: string }[] }
 export interface ProjectSummary { id: string; name: string; description: string; isPublic: boolean; canEdit: boolean; canManage: boolean }
 export interface ProjectMember { id: string; name: string; loginId: string; role: Role }
+export interface ProjectOption { id: string; name: string; kind: StatusKind | TypeKind }
 export interface ProjectDetail extends ProjectSummary {
   statuses: { id: string; name: string; kind: StatusKind }[];
   types: { id: string; name: string; kind: TypeKind }[];
