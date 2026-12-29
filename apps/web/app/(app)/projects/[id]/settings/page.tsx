@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { ActivityList } from '@/components/activity-list';
+import { Icon, StatusMark, TypeMark } from '@/components/marks';
 import { useToast } from '@/components/toast';
 import { ErrorText, Field, Loadable, MoreButton } from '@/components/ui';
 import { api, fieldError } from '@/lib/api';
@@ -25,6 +26,8 @@ export default function ProjectSettingsPage() {
           </div>
           {project.canManage && <InfoForm project={project} />}
           <Members project={project} />
+          {project.canManage && <Options project={project} which="statuses" />}
+          {project.canManage && <Options project={project} which="types" />}
           {project.canManage && <Trash projectId={id} />}
           <section>
             <h2 className="heading mb-1.5">설정 이력</h2>
@@ -71,6 +74,99 @@ function InfoForm({ project }: { project: ProjectDetail }) {
         {save.isSuccess && <span role="status" className="text-sm text-ink">저장했습니다</span>}
       </div>
     </form>
+  );
+}
+
+/** 고치는 중에는 적은 글을, 아니면 저장된 이름을 보인다. 칸을 벗어나거나 Enter를 누르면 저장한다. */
+function RenameInput({ value, label, save }: { value: string; label: string; save: (name: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  const commit = () => {
+    const name = draft.trim();
+    if (name && name !== value) save(name);
+    else setDraft(value);
+  };
+  return (
+    <input
+      aria-label={label} maxLength={20} className="h-9 min-w-0 flex-1 rounded-md border border-transparent px-2 font-medium hover:border-line focus:border-edge"
+      value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit}
+      onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) e.currentTarget.blur(); }}
+    />
+  );
+}
+
+/** 상태나 유형을 추가하고, 이름을 바꾸고, 제거한다. 기본으로 있는 것은 그대로 둔다. */
+function Options({ project, which }: { project: ProjectDetail; which: 'statuses' | 'types' }) {
+  const word = which === 'statuses' ? '상태' : '유형';
+  const items = project[which];
+  const custom = items.filter((item) => item.kind === 'custom');
+  const base = `/projects/${project.id}/${which}`;
+  const add = useSave((name: string) => api(base, 'POST', { name }), 'projects', 'tasks');
+  const rename = useSave(({ id, name }: { id: string; name: string }) => api(`${base}/${id}`, 'PATCH', { name }), 'projects', 'tasks');
+  const order = useSave((ids: string[]) => api<void>(`${base}/order`, 'PUT', { ids }), 'projects', 'tasks');
+  const remove = useSave(({ id, moveTo }: { id: string; moveTo: string }) => api<void>(`${base}/${id}?moveTo=${moveTo}`, 'DELETE'), 'projects', 'tasks');
+  const [name, setName] = useState('');
+  // 제거하려고 고른 항목과, 남은 업무를 옮길 곳
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [moveTo, setMoveTo] = useState('');
+  const busy = add.isPending || rename.isPending || order.isPending || remove.isPending;
+  const shift = (id: string, by: number) => {
+    const ids = custom.map((item) => item.id);
+    const from = ids.indexOf(id);
+    const to = from + by;
+    if (to < 0 || to >= ids.length) return;
+    [ids[from], ids[to]] = [ids[to]!, ids[from]!];
+    order.mutate(ids);
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (name.trim()) add.mutate(name, { onSuccess: () => setName('') });
+  };
+  const small = 'grid size-8 place-items-center rounded-md text-muted hover:bg-mist hover:text-ink';
+  return (
+    <section>
+      <h2 className="heading mb-1.5">{word}</h2>
+      <ul className="panel divide-y divide-line">
+        {items.map((item) => {
+          const at = custom.indexOf(item);
+          const others = items.filter((other) => other.id !== item.id);
+          return (
+            <li key={item.id} className="px-3 py-1.5">
+              <div className="flex min-h-9 items-center gap-2">
+                {which === 'statuses' ? <StatusMark kind={item.kind as 'todo'} /> : <TypeMark name={item.name} />}
+                {item.kind === 'custom'
+                  ? <RenameInput key={item.name} value={item.name} label={`${item.name} 이름`} save={(next) => rename.mutate({ id: item.id, name: next })} />
+                  : <><span className="px-2 font-medium">{item.name}</span><span className="flex-1 text-[13px] text-muted">기본</span></>}
+                {item.kind === 'custom' && which === 'statuses' && (
+                  <>
+                    <button type="button" className={small} aria-label={`${item.name} 앞으로`} disabled={busy || at === 0} onClick={() => shift(item.id, -1)}><Icon name="down" className="size-4 rotate-180" /></button>
+                    <button type="button" className={small} aria-label={`${item.name} 뒤로`} disabled={busy || at === custom.length - 1} onClick={() => shift(item.id, 1)}><Icon name="down" /></button>
+                  </>
+                )}
+                {item.kind === 'custom' && (
+                  <button type="button" className="btn-text" aria-label={`${item.name} 제거`} disabled={busy} onClick={() => { setRemoving(item.id); setMoveTo(others[0]!.id); }}>제거</button>
+                )}
+              </div>
+              {removing === item.id && (
+                <div className="flex flex-wrap items-center gap-2 pt-1 pb-1.5 pl-6">
+                  <label htmlFor={`move-${item.id}`} className="text-muted">이 {word}의 업무를 옮길 곳</label>
+                  <select id={`move-${item.id}`} className="chip" value={moveTo} onChange={(e) => setMoveTo(e.target.value)}>
+                    {others.map((other) => <option key={other.id} value={other.id}>{other.name}</option>)}
+                  </select>
+                  <button type="button" className="btn" disabled={busy} onClick={() => remove.mutate({ id: item.id, moveTo }, { onSuccess: () => setRemoving(null) })}>제거</button>
+                  <button type="button" className="btn-text" onClick={() => setRemoving(null)}>취소</button>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {which === 'statuses' && <p className="mt-1.5 text-[13px] text-muted">할 일과 진행 중은 앞에, 완료는 맨 뒤에 고정됩니다.</p>}
+      <form onSubmit={submit} className="mt-2 flex gap-2">
+        <input className="field" aria-label={`새 ${word} 이름`} placeholder={`새 ${word} 이름`} maxLength={20} value={name} onChange={(e) => setName(e.target.value)} />
+        <button className="btn shrink-0" disabled={busy || !name.trim()}>추가</button>
+      </form>
+      <ErrorText error={add.error ?? rename.error ?? order.error ?? remove.error} />
+    </section>
   );
 }
 
