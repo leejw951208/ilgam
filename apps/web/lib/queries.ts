@@ -1,0 +1,72 @@
+import type {
+  Activity, CreateTaskBody, Invite, Me, Page, ProjectDetail, ProjectSummary, Task, UpdateTaskBody, User,
+} from '@ilgam/contract';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from './api';
+
+export const useMe = () => useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/me') });
+
+export const useProjects = () =>
+  useQuery({ queryKey: ['projects'], queryFn: () => api<Page<ProjectSummary>>('/projects'), select: (page) => page.items });
+
+export const useProject = (id: string | undefined) =>
+  useQuery({ queryKey: ['projects', id], queryFn: () => api<ProjectDetail>(`/projects/${id}`), enabled: !!id });
+
+export const useUsers = (enabled: boolean) =>
+  useQuery({ queryKey: ['users'], queryFn: () => api<Page<User>>('/users'), select: (page) => page.items, enabled });
+
+export const useInvites = () =>
+  useQuery({ queryKey: ['invites'], queryFn: () => api<Page<Invite>>('/invites'), select: (page) => page.items });
+
+export const useTask = (id: string) => useQuery({ queryKey: ['tasks', 'detail', id], queryFn: () => api<Task>(`/tasks/${id}`) });
+
+function usePages<T>(key: unknown[], path: string) {
+  return useInfiniteQuery({
+    queryKey: key,
+    queryFn: ({ pageParam }) => api<Page<T>>(path + (pageParam ? `${path.includes('?') ? '&' : '?'}cursor=${encodeURIComponent(pageParam)}` : '')),
+    initialPageParam: '',
+    getNextPageParam: (page) => page.nextCursor,
+    select: (data) => data.pages.flatMap((page) => page.items),
+  });
+}
+
+export const useTasks = (filter: { projectId: string } | { assignee: 'me' }, done: boolean) => {
+  const query = new URLSearchParams({ ...filter, done: String(done) });
+  return usePages<Task>(['tasks', 'list', query.toString()], `/tasks?${query}`);
+};
+
+/** path 예: /activities, /projects/:id/activities, /tasks/:id/activities */
+export const useActivities = (path: string) => usePages<Activity>(['activities', path], path);
+
+export function useCreateTask() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CreateTaskBody) => api<Task>('/tasks', 'POST', body),
+    onSuccess: (task) => {
+      client.setQueryData<Me>(['me'], (me) => me && { ...me, lastProjectId: task.project.id });
+      // 기다리면 목록을 다시 읽을 때까지 등록이 끝나지 않은 것으로 보인다.
+      void client.invalidateQueries({ queryKey: ['tasks', 'list'] });
+    },
+  });
+}
+
+export function useUpdateTask(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: UpdateTaskBody) => api<Task>(`/tasks/${id}`, 'PATCH', body),
+    onSuccess: (task) => {
+      client.setQueryData(['tasks', 'detail', id], task);
+      void client.invalidateQueries({ queryKey: ['activities', `/tasks/${id}/activities`] });
+      void client.invalidateQueries({ queryKey: ['tasks', 'list'] });
+    },
+  });
+}
+
+/** 저장한 뒤 key로 시작하는 조회를 모두 새로 읽는다. */
+export function useSave<Body = void, Result = void>(request: (body: Body) => Promise<Result>, ...keys: string[]) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: request,
+    onSuccess: () => Promise.all([...keys, 'activities'].map((key) => client.invalidateQueries({ queryKey: [key] }))),
+  });
+}

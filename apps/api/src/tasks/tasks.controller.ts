@@ -1,0 +1,154 @@
+import {
+  type Activity, type Change, createTaskBody, type CreateTaskBody, cursorQuery, type Page, type StatusKind, type Task, taskQuery,
+  updateTaskBody, type UpdateTaskBody,
+} from '@ilgam/contract';
+import { Body, Controller, Get, Inject, Param, Patch, Post, Query } from '@nestjs/common';
+import { and, asc, eq, isNotNull } from 'drizzle-orm';
+import type { z } from 'zod';
+import { User } from '../accounts/auth.guard.js';
+import type { CurrentUser } from '../accounts/sessions.js';
+import { listActivities, record } from '../common/activity.js';
+import { invalid, notFound } from '../common/errors.js';
+import { IdPipe, ZodPipe } from '../common/pipes.js';
+import { DB, type Db, type Executor } from '../db/db.js';
+import { activityLogs, projectMembers, projects, projectStatuses, projectTypes, tasks, users } from '../db/schema.js';
+import { projectAccess } from '../projects/access.js';
+import { findTask, listTasks } from './task-query.js';
+
+/** 상태가 바뀔 때 시작일과 완료일에 생기는 변화 */
+export function statusDates(from: StatusKind, to: StatusKind, now: Date): { startedAt?: Date | null; completedAt?: Date | null } {
+  return {
+    ...(to === 'todo' ? { startedAt: null } : from === 'todo' ? { startedAt: now } : {}),
+    ...(to === 'done' ? { completedAt: now } : from === 'done' ? { completedAt: null } : {}),
+  };
+}
+
+@Controller('tasks')
+export class TasksController {
+  constructor(@Inject(DB) private readonly db: Db) {}
+
+  @Get()
+  async list(@User() user: CurrentUser, @Query(new ZodPipe(taskQuery)) query: z.output<typeof taskQuery>): Promise<Page<Task>> {
+    if (query.projectId) await projectAccess(this.db, user, query.projectId);
+    return listTasks(this.db, user, query);
+  }
+
+  @Post()
+  async create(@User() user: CurrentUser, @Body(new ZodPipe(createTaskBody)) body: CreateTaskBody): Promise<Task> {
+    const id = await this.db.transaction(async (tx) => {
+      const projectId = body.projectId ?? (await this.defaultProject(tx, user));
+      const { role } = await projectAccess(tx, user, projectId, 'edit');
+      const type = body.typeId
+        ? await this.findType(tx, projectId, body.typeId)
+        : (await tx.select().from(projectTypes).where(and(eq(projectTypes.projectId, projectId), eq(projectTypes.kind, 'other'))))[0]!;
+      const [todo] = await tx
+        .select().from(projectStatuses).where(and(eq(projectStatuses.projectId, projectId), eq(projectStatuses.kind, 'todo')));
+      const assigneeId = body.assigneeId === undefined ? (role ? user.id : null) : body.assigneeId;
+      if (assigneeId) await this.findAssignee(tx, projectId, assigneeId);
+      const [task] = await tx
+        .insert(tasks)
+        .values({ projectId, title: body.title, typeId: type.id, statusId: todo!.id, assigneeId, dueDate: body.dueDate, createdBy: user.id })
+        .returning();
+      await tx.update(users).set({ lastProjectId: projectId }).where(eq(users.id, user.id));
+      await record(tx, {
+        action: 'task.created', actorId: user.id, projectId, taskId: task!.id, changes: [{ field: 'title', from: null, to: body.title }],
+      });
+      return task!.id;
+    });
+    return this.detail(user, id);
+  }
+
+  @Get(':id')
+  async detail(@User() user: CurrentUser, @Param('id', IdPipe) id: string): Promise<Task> {
+    const task = await findTask(this.db, user, id);
+    if (!task) throw notFound();
+    return task;
+  }
+
+  @Patch(':id')
+  async update(
+    @User() user: CurrentUser, @Param('id', IdPipe) id: string, @Body(new ZodPipe(updateTaskBody)) body: UpdateTaskBody,
+  ): Promise<Task> {
+    await this.db.transaction(async (tx) => {
+      // 잠근 뒤 읽어야 이력의 이전 값이 실제 이전 값과 같다.
+      const [locked] = await tx.select({ projectId: tasks.projectId }).from(tasks).where(eq(tasks.id, id)).for('update');
+      if (!locked) throw notFound();
+      const { projectId } = locked;
+      await projectAccess(tx, user, projectId, 'edit');
+      const before = (await findTask(tx, user, id))!;
+      const set: Partial<typeof tasks.$inferInsert> = {};
+      const changes: Change[] = [];
+
+      if (body.title !== undefined && body.title !== before.title) {
+        set.title = body.title;
+        changes.push({ field: 'title', from: before.title, to: body.title });
+      }
+      if (body.description !== undefined && body.description !== before.description) {
+        set.description = body.description;
+        changes.push({ field: 'description', from: before.description, to: body.description });
+      }
+      if (body.typeId !== undefined && body.typeId !== before.type.id) {
+        const type = await this.findType(tx, projectId, body.typeId);
+        set.typeId = type.id;
+        changes.push({ field: 'type', from: before.type.name, to: type.name });
+      }
+      if (body.statusId !== undefined && body.statusId !== before.status.id) {
+        const [status] = await tx
+          .select().from(projectStatuses).where(and(eq(projectStatuses.projectId, projectId), eq(projectStatuses.id, body.statusId)));
+        if (!status) throw invalid({ statusId: '이 프로젝트에 없는 상태입니다.' });
+        Object.assign(set, { statusId: status.id }, statusDates(before.status.kind, status.kind, new Date()));
+        changes.push({ field: 'status', from: before.status.name, to: status.name });
+      }
+      if (body.assigneeId !== undefined && body.assigneeId !== (before.assignee?.id ?? null)) {
+        const name = body.assigneeId ? await this.findAssignee(tx, projectId, body.assigneeId) : null;
+        set.assigneeId = body.assigneeId;
+        changes.push({ field: 'assignee', from: before.assignee?.name ?? null, to: name });
+      }
+      if (body.dueDate !== undefined && body.dueDate !== before.dueDate) {
+        set.dueDate = body.dueDate;
+        changes.push({ field: 'dueDate', from: before.dueDate, to: body.dueDate });
+      }
+      if (!changes.length) return;
+      await tx.update(tasks).set({ ...set, updatedAt: new Date() }).where(eq(tasks.id, id));
+      await record(tx, { action: 'task.updated', actorId: user.id, projectId, taskId: id, changes });
+    });
+    return this.detail(user, id);
+  }
+
+  @Get(':id/activities')
+  async activities(
+    @User() user: CurrentUser, @Param('id', IdPipe) id: string, @Query(new ZodPipe(cursorQuery)) query: { cursor?: string },
+  ): Promise<Page<Activity>> {
+    await this.detail(user, id);
+    return listActivities(this.db, eq(activityLogs.taskId, id), query.cursor);
+  }
+
+  /** 마지막에 쓴 프로젝트. 쓸 수 없으면 등록할 수 있는 프로젝트 중 가장 먼저 만든 것 */
+  private async defaultProject(db: Executor, user: CurrentUser): Promise<string> {
+    const editable = await db
+      .select({ id: projects.id })
+      .from(projects)
+      .leftJoin(projectMembers, and(eq(projectMembers.projectId, projects.id), eq(projectMembers.userId, user.id)))
+      .where(user.isAdmin ? undefined : isNotNull(projectMembers.role))
+      .orderBy(asc(projects.createdAt));
+    const chosen = editable.find((p) => p.id === user.lastProjectId) ?? editable[0];
+    if (!chosen) throw invalid({ projectId: '업무를 등록할 수 있는 프로젝트가 없습니다. 관리자에게 요청하세요.' });
+    return chosen.id;
+  }
+
+  private async findType(db: Executor, projectId: string, typeId: string) {
+    const [type] = await db.select().from(projectTypes).where(and(eq(projectTypes.projectId, projectId), eq(projectTypes.id, typeId)));
+    if (!type) throw invalid({ typeId: '이 프로젝트에 없는 유형입니다.' });
+    return type;
+  }
+
+  private async findAssignee(db: Executor, projectId: string, userId: string): Promise<string> {
+    const [member] = await db
+      .select({ name: users.name })
+      .from(projectMembers)
+      .innerJoin(users, eq(users.id, projectMembers.userId))
+      .where(and(eq(projectMembers.projectId, projectId), eq(projectMembers.userId, userId)));
+    if (!member) throw invalid({ assigneeId: '이 프로젝트의 멤버만 담당자로 정할 수 있습니다.' });
+    return member.name;
+  }
+}

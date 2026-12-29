@@ -1,0 +1,92 @@
+'use client';
+
+import type { Activity, Change } from '@ilgam/contract';
+import { formatDate, formatWhen } from '@/lib/dates';
+import { useActivities } from '@/lib/queries';
+import { useToday } from '@/lib/use-today';
+import { Avatar, Icon } from './marks';
+import { Loadable, MoreButton } from './ui';
+
+const ACTIONS: Record<string, string> = {
+  'task.created': '업무를 등록했습니다',
+  'project.created': '프로젝트를 만들었습니다',
+  'project.member_added': '멤버를 넣었습니다',
+  'project.member_role_changed': '역할을 바꿨습니다',
+  'project.member_removed': '멤버를 뺐습니다',
+  'user.joined': '가입했습니다',
+  'user.renamed': '이름을 바꿨습니다',
+  'user.removed': '멤버를 내보냈습니다',
+  'invite.created': '초대 링크를 만들었습니다',
+  'invite.canceled': '초대를 취소했습니다',
+  'reset.created': '재설정 링크를 만들었습니다',
+  'password.reset': '비밀번호를 재설정했습니다',
+};
+const FIELDS: Record<string, string> = {
+  title: '제목', description: '설명', type: '유형', status: '상태', assignee: '담당자', dueDate: '마감일',
+  name: '이름', visibility: '공개 범위', member: '멤버', role: '역할', user: '대상', project: '프로젝트',
+};
+
+/** 하나만 바꿨을 때 "상태를 바꿨습니다"처럼 쓴다. */
+const OBJECT: Record<string, string> = {
+  title: '제목을', description: '설명을', type: '유형을', status: '상태를', assignee: '담당자를', dueDate: '마감일을',
+  name: '이름을', visibility: '공개 범위를', role: '역할을',
+};
+
+const show = (change: Change, value: string | null) =>
+  value === null || value === '' ? '없음' : change.field === 'dueDate' ? formatDate(value) : value;
+
+const Texts = ({ change }: { change: Change }) => (
+  <div className="mt-1 grid gap-2">
+    <p className="rounded bg-mist p-2 whitespace-pre-wrap"><b>이전</b>{'\n'}{show(change, change.from)}</p>
+    <p className="rounded bg-mist p-2 whitespace-pre-wrap"><b>이후</b>{'\n'}{show(change, change.to)}</p>
+  </div>
+);
+
+function ChangeLine({ change }: { change: Change }) {
+  const label = FIELDS[change.field] ?? change.field;
+  if (change.field === 'description') return <details><summary>설명을 바꿨습니다</summary><Texts change={change} /></details>;
+  if (change.from === null && change.field !== 'assignee' && change.field !== 'dueDate') return <p>{label}: {show(change, change.to)}</p>;
+  if (change.from === change.to || (change.field === 'member' && change.to === null)) return <p>{label}: {show(change, change.from)}</p>;
+  return <p>{label}: {show(change, change.from)} → {show(change, change.to)}</p>;
+}
+
+/** 하나만 바뀐 이력은 무엇이 바뀌었는지를 문장에 쓰고, 아래에 이전 값과 새 값만 보인다. */
+function OneChange({ change }: { change: Change }) {
+  if (change.field === 'description') return <details><summary>바뀐 내용 보기</summary><Texts change={change} /></details>;
+  return (
+    <p className="flex flex-wrap items-center gap-x-[7px] text-muted">
+      <span>{show(change, change.from)}</span>
+      <span className="sr-only">에서</span>
+      <Icon name="arrow" className="size-3.5" />
+      <span className="font-semibold text-ink">{show(change, change.to)}</span>
+    </p>
+  );
+}
+
+function Item({ activity, today }: { activity: Activity; today: string }) {
+  const known = ACTIONS[activity.action];
+  const one = !known && activity.changes.length === 1 ? activity.changes[0] : undefined;
+  const object = one && OBJECT[one.field];
+  const actor = activity.actor?.name;
+  return (
+    <li className="grid gap-x-2.5 py-[7px] leading-[22px] sm:grid-cols-[98px_22px_minmax(0,1fr)]">
+      <time className="text-quiet" dateTime={activity.createdAt}>{formatWhen(activity.createdAt, today)}</time>
+      <span className="hidden sm:block">{actor && <Avatar name={actor} />}</span>
+      <div className="min-w-0">
+        <p>{actor ? <><b className="font-semibold">{actor}</b> 님이 </> : '서버 명령으로 '}{known ?? (object ? `${object} 바꿨습니다` : '내용을 고쳤습니다')}</p>
+        {one && object ? <OneChange change={one} /> : activity.changes.map((change, i) => <ChangeLine key={i} change={change} />)}
+      </div>
+    </li>
+  );
+}
+
+export function ActivityList({ path }: { path: string }) {
+  const query = useActivities(path);
+  const today = useToday();
+  return (
+    <Loadable query={query}>
+      {query.data?.length ? <ul>{query.data.map((a) => <Item key={a.id} activity={a} today={today} />)}</ul> : <p className="text-muted">아직 이력이 없습니다.</p>}
+      <MoreButton query={query} />
+    </Loadable>
+  );
+}

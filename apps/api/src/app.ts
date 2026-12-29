@@ -1,0 +1,48 @@
+import 'reflect-metadata';
+import { type DynamicModule, Inject, type INestApplication, Module, type OnApplicationShutdown } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD, NestFactory } from '@nestjs/core';
+import cookieParser from 'cookie-parser';
+import { AuthController } from './accounts/auth.controller.js';
+import { AuthGuard } from './accounts/auth.guard.js';
+import { LoginLimiter } from './accounts/login-limiter.js';
+import { SessionService } from './accounts/sessions.js';
+import { SetupService } from './accounts/setup.service.js';
+import { UsersController } from './accounts/users.controller.js';
+import { ErrorFilter } from './common/errors.js';
+import { CONFIG, type Config } from './config.js';
+import { DB, type Db, openDb } from './db/db.js';
+import { ProjectsController } from './projects/projects.controller.js';
+import { TasksController } from './tasks/tasks.controller.js';
+
+@Module({})
+export class AppModule implements OnApplicationShutdown {
+  constructor(@Inject(DB) private readonly db: Db) {}
+
+  static register(config: Config): DynamicModule {
+    return {
+      module: AppModule,
+      controllers: [AuthController, UsersController, ProjectsController, TasksController],
+      providers: [
+        { provide: CONFIG, useValue: config },
+        { provide: DB, useFactory: () => openDb(config.databaseUrl) },
+        SessionService,
+        LoginLimiter,
+        SetupService,
+        { provide: APP_GUARD, useClass: AuthGuard },
+        { provide: APP_FILTER, useClass: ErrorFilter },
+      ],
+    };
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.db.$client.end();
+  }
+}
+
+export async function createApp(config: Config, log = true): Promise<INestApplication> {
+  const app = await NestFactory.create(AppModule.register(config), log ? {} : { logger: ['error'] });
+  app.setGlobalPrefix('api');
+  app.use(cookieParser());
+  app.enableShutdownHooks();
+  return app;
+}
