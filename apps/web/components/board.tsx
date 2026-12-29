@@ -101,7 +101,7 @@ export function Board({ project }: { project: ProjectDetail }) {
     const status = project.statuses.find((s) => s.id === statusId);
     const changed = task.status.id !== statusId;
     if (!status || (!changed && !place)) return;
-    move.mutate({ id: task.id, ...(changed && { statusId }), ...place }, {
+    move.mutate({ id: task.id, from: task.status.id, ...(changed && { statusId }), ...place }, {
       onSuccess: () => { if (changed) toast(`‘${task.title}’ 상태를 ${ro(status.name)} 바꿨습니다`); },
       onError: (error) => toast(error instanceof Error ? error.message : '옮기지 못했습니다.'),
     });
@@ -191,7 +191,8 @@ function Lane({ project, status, first, filter, today, opened, showBundle, count
     const beforeId = target?.beforeId ?? null;
     drag.end();
     if (!task) return;
-    if (!placed) return moveTo(task, status.id);
+    // 완료 칸은 자리를 정하지 않는다. 아직 읽지 못했거나 조건을 바꾸는 중인 칸은 무엇이 있는지 모르므로 맨 위에 놓는다.
+    if (!placed || !query.data || query.isPlaceholderData) return moveTo(task, status.id);
     // 제자리에 놓았으면 아무것도 하지 않는다.
     const at = list.findIndex((each) => each.id === task.id);
     if (task.status.id === status.id && at >= 0 && (list[at + 1]?.id ?? null) === beforeId) return;

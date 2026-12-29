@@ -100,25 +100,48 @@ const matching = ({ bundleId, assigneeId, typeIds }: TaskFilter) => and(
   typeIds?.length ? inArray(tasks.typeId, typeIds) : undefined,
 );
 
-/** 현황판의 칸별, 사람별, 유형별 업무 수. 업무를 읽지 않고 세기만 하므로 업무가 많아도 가볍다. */
+/**
+ * 현황판의 칸별, 사람별, 유형별 업무 수. 업무를 한 번만 훑어 (상태, 담당자, 유형, 묶음 조건)별로 센 뒤 나눠 담는다.
+ * 사람별 수는 담당자 조건을, 유형별 수는 유형 조건을 빼고 센다(고르기 전에 몇 건인지 보이려고).
+ */
 export async function boardSummary(db: Executor, projectId: string, filter: TaskFilter): Promise<BoardSummary> {
-  const inProject = and(eq(tasks.projectId, projectId), isNull(tasks.deletedAt));
-  // 유형별 수는 유형 조건을 빼고, 사람별 수는 담당자 조건을 빼고 센다.
-  const shownTypes = matching({ ...filter, typeIds: undefined }) ?? sql`true`;
-  const [columns, people, types] = await Promise.all([
-    db.select({ statusId: tasks.statusId, count: count() }).from(tasks).where(and(inProject, matching(filter))).groupBy(tasks.statusId),
-    db.select({ assigneeId: tasks.assigneeId, statusId: tasks.statusId, count: count() }).from(tasks)
-      .where(and(inProject, matching({ ...filter, assigneeId: undefined }))).groupBy(tasks.assigneeId, tasks.statusId),
-    db.select({ typeId: tasks.typeId, total: count(), count: sql<number>`count(*) filter (where ${shownTypes})`.mapWith(Number) }).from(tasks)
-      .where(inProject).groupBy(tasks.typeId),
-  ]);
-  return { columns, people, types };
+  const inBundle = matching({ bundleId: filter.bundleId }) ?? sql`true`;
+  const rows = await db
+    .select({ statusId: tasks.statusId, assigneeId: tasks.assigneeId, typeId: tasks.typeId, inBundle: sql<boolean>`${inBundle}`, n: count() })
+    .from(tasks)
+    .where(and(eq(tasks.projectId, projectId), isNull(tasks.deletedAt)))
+    .groupBy(tasks.statusId, tasks.assigneeId, tasks.typeId, sql`4`);
+  const columns = new Map<string, number>();
+  const people = new Map<string, { assigneeId: string | null; statusId: string; count: number }>();
+  const types = new Map<string, { typeId: string; count: number; total: number }>();
+  for (const row of rows) {
+    const byWho = !filter.assigneeId || (filter.assigneeId === 'none' ? row.assigneeId === null : row.assigneeId === filter.assigneeId);
+    const byType = !filter.typeIds?.length || filter.typeIds.includes(row.typeId);
+    const type = types.get(row.typeId) ?? { typeId: row.typeId, count: 0, total: 0 };
+    types.set(row.typeId, type);
+    type.total += row.n;
+    if (!row.inBundle) continue;
+    if (byWho) type.count += row.n;
+    if (byType) {
+      const key = `${row.assigneeId} ${row.statusId}`;
+      const person = people.get(key) ?? { assigneeId: row.assigneeId, statusId: row.statusId, count: 0 };
+      people.set(key, person);
+      person.count += row.n;
+    }
+    if (byWho && byType) columns.set(row.statusId, (columns.get(row.statusId) ?? 0) + row.n);
+  }
+  return {
+    columns: [...columns].map(([statusId, n]) => ({ statusId, count: n })),
+    people: [...people.values()],
+    types: [...types.values()],
+  };
 }
 
 /** 현황판 칸 안의 순서: 자리 값이 작은 것부터, 같으면 최근 등록 순 */
 function afterBoard(cursor: string): SQL {
   const [order, createdAt, id] = parse(boardCursor, cursor);
-  return sql`(${tasks.boardOrder} > ${order} or (${tasks.boardOrder} = ${order} and (${tasks.createdAt}, ${tasks.id}) < (${createdAt}::timestamptz, ${id}::uuid)))`;
+  // 자리 값의 범위를 먼저 걸어 (프로젝트, 상태, 자리 값) 인덱스에서 이어지는 자리부터 읽게 한다.
+  return sql`${tasks.boardOrder} >= ${order} and (${tasks.boardOrder} > ${order} or (${tasks.createdAt}, ${tasks.id}) < (${createdAt}::timestamptz, ${id}::uuid))`;
 }
 
 export interface TaskListQuery extends TaskFilter {

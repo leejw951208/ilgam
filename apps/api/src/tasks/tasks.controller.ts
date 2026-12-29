@@ -8,7 +8,7 @@ import type { z } from 'zod';
 import { User } from '../accounts/auth.guard.js';
 import type { CurrentUser } from '../accounts/sessions.js';
 import { listActivities, record } from '../common/activity.js';
-import { forbidden, invalid, notFound } from '../common/errors.js';
+import { ApiError, forbidden, invalid, notFound } from '../common/errors.js';
 import { IdPipe, ZodPipe } from '../common/pipes.js';
 import { DB, type Db, type Executor, type Tx } from '../db/db.js';
 import { activityLogs, bundles, projectMembers, projects, projectStatuses, projectTypes, tasks, users } from '../db/schema.js';
@@ -37,10 +37,14 @@ export async function topOf(db: Executor, projectId: string, statusId: string): 
   return row?.top == null ? 0 : row.top - ORDER_GAP;
 }
 
-/** 같은 칸의 어느 카드 바로 앞(before, null이면 맨 아래)이나 바로 뒤(after)에 놓을 때의 자리 값 */
+/** 같은 칸에 놓는 요청을 한 번에 하나씩 처리하려고 칸(상태 행)을 잡는다. 그래야 두 사람이 같은 자리 값을 받지 않는다. 업무가 상태를 가리키는지 확인하는 것은 막지 않는다. */
+async function lockColumn(tx: Tx, projectId: string, statusId: string): Promise<void> {
+  await tx.select({ id: projectStatuses.id }).from(projectStatuses)
+    .where(and(eq(projectStatuses.projectId, projectId), eq(projectStatuses.id, statusId))).for('no key update');
+}
+
+/** 같은 칸의 어느 카드 바로 앞(before, null이면 맨 아래)이나 바로 뒤(after)에 놓을 때의 자리 값. 부르기 전에 lockColumn으로 칸을 잡아 둔다. */
 async function place(tx: Tx, projectId: string, statusId: string, id: string, where: { before: string | null } | { after: string }): Promise<number> {
-  // 같은 칸에 놓는 요청은 한 번에 하나씩 처리한다. 그래야 두 사람이 같은 자리 값을 받지 않는다.
-  await tx.select({ id: projectStatuses.id }).from(projectStatuses).where(eq(projectStatuses.id, statusId)).for('no key update');
   const others = and(inColumn(projectId, statusId), ne(tasks.id, id));
   const anchorId = 'after' in where ? where.after : where.before;
   if (anchorId === null) {
@@ -52,13 +56,14 @@ async function place(tx: Tx, projectId: string, statusId: string, id: string, wh
     const [anchor] = await tx.select({ order: tasks.boardOrder, createdAt: tasks.createdAt, id: tasks.id }).from(tasks).where(and(others, eq(tasks.id, anchorId)));
     if (!anchor) throw invalid({ ['after' in where ? 'afterId' : 'beforeId']: '같은 칸에 있는 업무 옆에만 놓을 수 있습니다.' });
     // 화면은 자리 값이 작은 것부터, 같으면 나중에 등록한 것부터 보인다. 그 순서로 기준 카드의 바로 위나 바로 아래 카드를 찾는다.
+    // 자리 값의 범위를 먼저 걸어 (프로젝트, 상태, 자리 값) 인덱스에서 기준 카드 옆만 읽게 한다.
     const key = sql`(${anchor.createdAt.toISOString()}::timestamptz, ${anchor.id}::uuid)`;
     const [neighbor] = 'after' in where
       ? await tx.select({ order: tasks.boardOrder }).from(tasks)
-        .where(and(others, sql`(${tasks.boardOrder} > ${anchor.order} or (${tasks.boardOrder} = ${anchor.order} and (${tasks.createdAt}, ${tasks.id}) < ${key}))`))
+        .where(and(others, sql`${tasks.boardOrder} >= ${anchor.order} and (${tasks.boardOrder} > ${anchor.order} or (${tasks.createdAt}, ${tasks.id}) < ${key})`))
         .orderBy(asc(tasks.boardOrder), desc(tasks.createdAt), desc(tasks.id)).limit(1)
       : await tx.select({ order: tasks.boardOrder }).from(tasks)
-        .where(and(others, sql`(${tasks.boardOrder} < ${anchor.order} or (${tasks.boardOrder} = ${anchor.order} and (${tasks.createdAt}, ${tasks.id}) > ${key}))`))
+        .where(and(others, sql`${tasks.boardOrder} <= ${anchor.order} and (${tasks.boardOrder} < ${anchor.order} or (${tasks.createdAt}, ${tasks.id}) > ${key})`))
         .orderBy(desc(tasks.boardOrder), asc(tasks.createdAt), asc(tasks.id)).limit(1);
     if (!neighbor) return 'after' in where ? anchor.order + ORDER_GAP : anchor.order - ORDER_GAP;
     const [low, high] = 'after' in where ? [anchor.order, neighbor.order] : [neighbor.order, anchor.order];
@@ -139,13 +144,21 @@ export class TasksController {
   ): Promise<Task> {
     await this.db.transaction(async (tx) => {
       // 업무는 프로젝트를 옮기지 않으므로 잠그기 전에 읽어도 된다. 프로젝트를 업무보다 먼저 잡는다.
-      const [found] = await tx.select({ projectId: tasks.projectId }).from(tasks).where(and(eq(tasks.id, id), isNull(tasks.deletedAt)));
+      const [found] = await tx.select({ projectId: tasks.projectId, statusId: tasks.statusId }).from(tasks).where(and(eq(tasks.id, id), isNull(tasks.deletedAt)));
       if (!found) throw notFound();
       const { projectId } = found;
       await lockProject(tx, projectId, 'use');
+      // 자리를 정하는 요청은 놓을 칸을 업무보다 먼저 잡는다. 칸을 다시 벌려 놓을 때 그 칸의 다른 업무도 고치는데,
+      // 업무를 먼저 잡으면 같은 칸의 카드를 옮기는 두 요청이 서로의 업무를 기다리다 멈춘다.
+      const placing = body.beforeId !== undefined || body.afterId !== undefined;
+      if (placing) await lockColumn(tx, projectId, body.statusId ?? found.statusId);
       // 잠근 뒤 읽어야 이력의 이전 값이 실제 이전 값과 같다.
-      const [locked] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.id, id), isNull(tasks.deletedAt))).for('update');
+      const [locked] = await tx.select({ statusId: tasks.statusId }).from(tasks).where(and(eq(tasks.id, id), isNull(tasks.deletedAt))).for('update');
       if (!locked) throw notFound();
+      // 칸을 잡는 사이에 다른 사람이 이 업무를 다른 칸으로 옮겼으면, 잡아 둔 칸이 놓을 칸이 아니다.
+      if (placing && body.statusId === undefined && locked.statusId !== found.statusId) {
+        throw new ApiError(409, 'CONFLICT', '다른 사람이 방금 이 업무를 옮겼습니다. 다시 해 보세요.');
+      }
       await projectAccess(tx, user, projectId, 'edit');
       const before = (await findTask(tx, user, id))!;
       const set: Partial<typeof tasks.$inferInsert> = {};

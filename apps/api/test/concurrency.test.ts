@@ -74,6 +74,18 @@ describe('겹친 요청', () => {
     const orders = (await t.db.select({ order: tasks.boardOrder }).from(tasks).where(eq(tasks.projectId, fresh.id)).orderBy(asc(tasks.boardOrder))).map((x) => x.order);
     expect(new Set(orders).size).toBe(orders.length);
   });
+  it('같은 칸에서 여러 카드를 동시에 옮겨도 서로 기다리다 멈추지 않는다', async () => {
+    const fresh = (await admin.post('/projects', { name: '교착' }).expect(201)).body as ProjectDetail;
+    // 동시에 등록해 자리 값이 같은 카드를 만든다. 그 사이에 놓으면 칸 전체를 다시 벌려 놓게 된다.
+    const made = (await Promise.all(Array.from({ length: 12 }, (_, i) => admin.post('/tasks', { title: `카드 ${i}`, projectId: fresh.id })))).map((r) => r.body as Task);
+    expect(made.every((x) => x.id)).toBe(true);
+    for (let round = 0; round < ROUNDS; round++) {
+      const results = await Promise.all(made.map((card, i) => admin.patch(`/tasks/${card.id}`, i % 2 ? { beforeId: made[(i + 5) % 12]!.id } : { afterId: made[(i + 7) % 12]!.id })));
+      expect(results.map((r) => r.status)).toEqual(made.map(() => 200));
+    }
+    const orders = (await t.db.select({ order: tasks.boardOrder }).from(tasks).where(eq(tasks.projectId, fresh.id))).map((x) => x.order);
+    expect(new Set(orders).size).toBe(12);
+  });
   it('되돌리기와 완전 삭제가 겹치면 한쪽만 된다', async () => {
     for (let i = 0; i < ROUNDS; i++) {
       const made = await task();

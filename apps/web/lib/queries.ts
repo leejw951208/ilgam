@@ -20,13 +20,16 @@ export const useInvites = () =>
 
 export const useTask = (id: string) => useQuery({ queryKey: ['tasks', 'detail', id], queryFn: () => api<Task>(`/tasks/${id}`) });
 
-function usePages<T>(key: unknown[], path: string) {
+/** 다음 쪽을 읽는 사이에 다른 사람이 순서를 바꾸면 같은 항목이 두 쪽에 올 수 있어 id로 한 번만 남긴다. */
+function usePages<T extends { id: string }>(key: unknown[], path: string, keep = false) {
   return useInfiniteQuery({
     queryKey: key,
     queryFn: ({ pageParam }) => api<Page<T>>(path + (pageParam ? `${path.includes('?') ? '&' : '?'}cursor=${encodeURIComponent(pageParam)}` : '')),
     initialPageParam: '',
     getNextPageParam: (page) => page.nextCursor,
-    select: (data) => data.pages.flatMap((page) => page.items),
+    select: (data) => [...new Map(data.pages.flatMap((page) => page.items).map((item) => [item.id, item])).values()],
+    // 조건을 바꾸는 동안 목록이 비었다가 차지 않게 하려면 keep을 준다.
+    ...(keep && { placeholderData: keepPreviousData }),
   });
 }
 
@@ -57,7 +60,7 @@ export const useColumn = (projectId: string, statusId: string, filter: BoardFilt
   const params = boardParams(filter);
   params.set('projectId', projectId);
   params.set('column', statusId);
-  return usePages<Task>(['tasks', 'list', 'column', params.toString()], `/tasks?${params}`);
+  return usePages<Task>(['tasks', 'list', 'column', params.toString()], `/tasks?${params}`, true);
 };
 
 /** 묶음과 묶음별 업무 수. 업무가 바뀌면 수도 바뀌므로 업무 목록과 같은 열쇠 아래에 둔다. */
@@ -104,12 +107,21 @@ export function useUpdateTask(id: string) {
 export function useMoveTask() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...body }: { id: string; statusId?: string; beforeId?: string | null; afterId?: string }) => api<Task>(`/tasks/${id}`, 'PATCH', body),
-    onSuccess: (task) => {
+    // from은 옮기기 전의 칸이다. 서버에는 보내지 않고, 다시 읽을 칸을 고르는 데만 쓴다.
+    mutationFn: ({ id, from: _from, ...body }: { id: string; from: string; statusId?: string; beforeId?: string | null; afterId?: string }) =>
+      api<Task>(`/tasks/${id}`, 'PATCH', body),
+    onSuccess: (task, { from }) => {
       client.setQueryData(['tasks', 'detail', task.id], task);
       void client.invalidateQueries({ queryKey: ['activities', `/tasks/${task.id}/activities`] });
-      return client.invalidateQueries({ queryKey: ['tasks', 'list'] });
+      // 카드가 떠난 칸과 들어간 칸만 다시 읽는다. 개수와 다른 목록은 모두 다시 읽는다.
+      const touched = [from, task.status.id].map((statusId) => `column=${statusId}`);
+      return client.invalidateQueries({
+        queryKey: ['tasks', 'list'],
+        predicate: ({ queryKey }) => queryKey[2] !== 'column' || touched.some((part) => String(queryKey[3]).includes(part)),
+      });
     },
+    // 실패했다면 화면이 낡았을 수 있다(다른 사람이 기준 카드를 옮긴 경우 등). 다시 읽어 맞춘다.
+    onError: () => client.invalidateQueries({ queryKey: ['tasks', 'list'] }),
   });
 }
 

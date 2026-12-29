@@ -111,6 +111,8 @@ export const tasks = pgTable('tasks', {
   foreignKey({ columns: [t.projectId, t.bundleId], foreignColumns: [bundles.projectId, bundles.id] }),
   // 현황판의 한 칸을 놓인 순서대로 읽는다.
   index().on(t.projectId, t.statusId, t.boardOrder),
+  // 완료 칸은 최근에 끝낸 순으로 읽는다.
+  index().on(t.projectId, t.statusId, t.completedAt.desc().nullsFirst(), t.id.desc().nullsFirst()),
   index().on(t.bundleId),
   check('tasks_deleted_pair', sql`(${t.deletedAt} is null) = (${t.deletedBy} is null)`),
   index().on(t.assigneeId, t.dueDate),

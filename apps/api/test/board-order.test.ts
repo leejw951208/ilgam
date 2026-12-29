@@ -1,5 +1,7 @@
 import type { ProjectDetail, Task } from '@ilgam/contract';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { tasks } from '../src/db/schema.js';
 import { adminClient, Client, startApp, type TestApp, tokenOf } from './helpers.js';
 
 let t: TestApp;
@@ -156,6 +158,87 @@ describe('현황판 카드 순서', () => {
     expect(page.items.length).toBeGreaterThan(0);
     expect(page.items.every((x: Task) => x.canEdit === false)).toBe(true);
     await admin.patch(`/projects/${p.id}`, { isPublic: false }).expect(200);
+  });
+  it('자리 값이 같은 카드가 쪽 경계에 걸려도 빠지거나 겹치지 않는다', async () => {
+    const tied = (await admin.post('/projects', { name: '동률' }).expect(201)).body as ProjectDetail;
+    for (let i = 0; i < 70; i++) await create(`동률 ${i}`, tied.id);
+    await t.db.update(tasks).set({ boardOrder: 5 }).where(eq(tasks.projectId, tied.id));
+    const first = (await admin.get(`/tasks?projectId=${tied.id}&column=${tied.statuses[0]!.id}`).expect(200)).body;
+    const second = (await admin.get(`/tasks?projectId=${tied.id}&column=${tied.statuses[0]!.id}&cursor=${first.nextCursor}`).expect(200)).body;
+    const titles = [...first.items, ...second.items].map((x: Task) => x.title);
+    expect(titles).toEqual(Array.from({ length: 70 }, (_, i) => `동률 ${69 - i}`));
+    // 자리 값이 같은 카드 사이에도 끼워 넣을 수 있다(칸을 다시 벌려 놓는다).
+    const extra = await create('끼움', tied.id);
+    await patch(extra.id, { afterId: first.items[0].id });
+    const again = (await admin.get(`/tasks?projectId=${tied.id}&column=${tied.statuses[0]!.id}`).expect(200)).body;
+    expect(again.items.slice(0, 3).map((x: Task) => x.title)).toEqual(['동률 69', '끼움', '동률 68']);
+  });
+  it('같은 카드 뒤에 60번 놓아도 늘 그 자리에 들어가고, 다른 칸으로 옮기면서 뒤에 놓을 수도 있다', async () => {
+    const f = (await admin.post('/projects', { name: '뒤에 반복' }).expect(201)).body as ProjectDetail;
+    const [todo, doing] = [f.statuses[0]!.id, f.statuses.find((s) => s.kind === 'in_progress')!.id];
+    const top = await create('맨 위', f.id);
+    await patch(top.id, { statusId: doing });
+    await patch((await create('맨 아래', f.id)).id, { statusId: doing, afterId: top.id });
+    const column = async (statusId: string) => ((await admin.get(`/tasks?projectId=${f.id}&column=${statusId}`).expect(200)).body.items as Task[]).map((x) => x.title);
+    for (let i = 0; i < 60; i++) {
+      const made = await create(`끼움 ${i}`, f.id);
+      const moved = await patch(made.id, { statusId: doing, afterId: top.id });
+      expect(moved.startedAt).not.toBeNull();
+      expect((await column(doing)).slice(0, 2)).toEqual(['맨 위', `끼움 ${i}`]);
+    }
+    // 62건이라 둘째 쪽까지 읽어야 맨 아래가 보인다.
+    const first = (await admin.get(`/tasks?projectId=${f.id}&column=${doing}`).expect(200)).body;
+    const rest = (await admin.get(`/tasks?projectId=${f.id}&column=${doing}&cursor=${first.nextCursor}`).expect(200)).body;
+    expect([first.items.length, rest.items.length, rest.items.at(-1).title]).toEqual([50, 12, '맨 아래']);
+    expect(await column(todo)).toEqual([]);
+    // 다른 칸이나 휴지통의 업무 뒤에는 놓을 수 없다.
+    const here = await create('여기', f.id);
+    const gone = await create('지운 것', f.id);
+    await admin.delete(`/tasks/${gone.id}`).expect(204);
+    for (const afterId of [top.id, gone.id]) expect((await admin.patch(`/tasks/${here.id}`, { afterId }).expect(400)).body.fields).toHaveProperty('afterId');
+  });
+  it('완료 칸도 50건씩 이어 읽고, 다른 목록의 위치 값은 받지 않는다', async () => {
+    const f = (await admin.post('/projects', { name: '완료 많음' }).expect(201)).body as ProjectDetail;
+    const [todo, done] = [f.statuses[0]!.id, f.statuses.find((s) => s.kind === 'done')!.id];
+    for (let i = 0; i < 55; i++) await patch((await create(`끝낸 ${i}`, f.id)).id, { statusId: done });
+    for (let i = 0; i < 55; i++) await create(`남은 ${i}`, f.id);
+    const page = (query: string) => admin.get(`/tasks?projectId=${f.id}${query}`);
+    const first = (await page(`&column=${done}`).expect(200)).body;
+    const second = (await page(`&column=${done}&cursor=${first.nextCursor}`).expect(200)).body;
+    expect([first.items.length, second.items.length, second.nextCursor]).toEqual([50, 5, null]);
+    expect(first.items[0].title).toBe('끝낸 54');
+    const todoCursor = (await page(`&column=${todo}`).expect(200)).body.nextCursor;
+    const listCursor = (await page('').expect(200)).body.nextCursor;
+    await page(`&column=${done}&cursor=${todoCursor}`).expect(400);
+    await page(`&column=${todo}&cursor=${first.nextCursor}`).expect(400);
+    await page(`&column=${todo}&cursor=${listCursor}`).expect(400);
+  });
+  it('같은 조건이면 개수와 칸에서 읽은 업무 수가 같고, 다른 프로젝트의 id로 거르면 0건이다', async () => {
+    const f = (await admin.post('/projects', { name: '수 맞추기' }).expect(201)).body as ProjectDetail;
+    const bug = f.types.find((x) => x.kind === 'bug')!.id;
+    const bundle = (await admin.post(`/projects/${f.id}/bundles`, { name: '묶음' }).expect(201)).body.id as string;
+    for (let i = 0; i < 12; i++) {
+      const made = await admin.post('/tasks', { title: `업무 ${i}`, projectId: f.id, ...(i % 2 ? { typeId: bug } : {}), ...(i % 3 ? { bundleId: bundle } : {}), ...(i % 4 ? {} : { assigneeId: null }) }).expect(201);
+      if (i % 5 === 0) await patch(made.body.id, { statusId: f.statuses.at(-1)!.id });
+    }
+    for (const query of ['', `typeIds=${bug}`, `bundleId=${bundle}`, 'bundleId=none&assigneeId=none', `typeIds=${bug}&bundleId=${bundle}&assigneeId=none`]) {
+      const summary = (await admin.get(`/projects/${f.id}/board?${query}`).expect(200)).body;
+      for (const status of f.statuses) {
+        const listed = (await admin.get(`/tasks?projectId=${f.id}&column=${status.id}&${query}`).expect(200)).body.items.length;
+        expect([query, status.name, summary.columns.find((c: { statusId: string }) => c.statusId === status.id)?.count ?? 0]).toEqual([query, status.name, listed]);
+      }
+    }
+    const foreign = (await admin.get(`/projects/${f.id}/board?typeIds=${p.types[0]!.id}`).expect(200)).body;
+    expect(foreign.columns).toEqual([]);
+  });
+  it('보기만 하는 사람은 카드를 옮길 수 없다', async () => {
+    const invite = await admin.post('/invites', { projectIds: [] }).expect(201);
+    const looker = new Client(t.app);
+    await looker.post(`/links/${tokenOf(invite.body.url)}`, { loginId: 'looker', name: '구경꾼', password: 'viewer-password' }).expect(201);
+    const f = (await admin.post('/projects', { name: '공개 판', isPublic: true }).expect(201)).body as ProjectDetail;
+    const [one, two] = [await create('하나', f.id), await create('둘', f.id)];
+    await looker.patch(`/tasks/${one.id}`, { afterId: two.id }).expect(403);
+    await looker.patch(`/tasks/${one.id}`, { beforeId: null }).expect(403);
   });
   it('같은 칸에 없는 업무 앞에는 놓을 수 없다', async () => {
     const mine = await create('여기');
