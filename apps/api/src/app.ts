@@ -12,6 +12,7 @@ import { ErrorFilter } from './common/errors.js';
 import { CONFIG, type Config } from './config.js';
 import { DB, type Db, openDb } from './db/db.js';
 import { BundlesController } from './projects/bundles.controller.js';
+import { NewsController } from './projects/news.controller.js';
 import { OptionsController } from './projects/options.controller.js';
 import { ProjectsController } from './projects/projects.controller.js';
 import { TasksController } from './tasks/tasks.controller.js';
@@ -23,7 +24,7 @@ export class AppModule implements OnApplicationShutdown {
   static register(config: Config): DynamicModule {
     return {
       module: AppModule,
-      controllers: [AuthController, UsersController, ProjectsController, BundlesController, OptionsController, TasksController],
+      controllers: [AuthController, UsersController, ProjectsController, BundlesController, OptionsController, NewsController, TasksController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DB, useFactory: () => openDb(config.databaseUrl) },

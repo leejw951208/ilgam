@@ -39,13 +39,9 @@ export const useTasks = (filter: { projectId: string; bundleId?: string } | { as
   return usePages<Task>(['tasks', 'list', query.toString()], `/tasks?${query}`);
 };
 
-/** 프로젝트 이력의 새 소식 수. 다른 사람이 바꾼 것을 알 수 있게 1분마다 다시 읽는다. */
-export const useUnread = (projectId: string) =>
-  useQuery({
-    queryKey: ['activities', `/projects/${projectId}/activities`, 'unread'],
-    queryFn: () => api<Unread>(`/projects/${projectId}/activities/unread`),
-    refetchInterval: 60_000,
-  });
+/** 내가 볼 수 있는 모든 프로젝트의 새 소식 수. 다른 사람이 바꾼 것을 알 수 있게 1분마다 다시 읽는다. */
+export const useUnread = () =>
+  useQuery({ queryKey: ['activities', '/news', 'unread'], queryFn: () => api<Unread>('/news/unread'), refetchInterval: 60_000 });
 
 /** path 예: /activities, /projects/:id/activities, /tasks/:id/activities */
 export const useActivities = (path: string) => usePages<Activity>(['activities', path], path);

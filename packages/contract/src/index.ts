@@ -154,6 +154,14 @@ export interface Task {
   canEdit: boolean;
 }
 export interface Change { field: string; from: string | null; to: string | null }
-/** count는 마지막으로 확인한 뒤 다른 사람이 바꾼 것의 수, seenId는 마지막으로 확인한 이력의 번호 */
+/** 새 소식. count는 마지막으로 확인한 뒤 다른 사람이 바꾼 것의 수(100까지만 센다), seenId는 마지막으로 확인한 이력의 번호 */
 export interface Unread { count: number; seenId: number }
-export interface Activity { id: string; action: string; actor: { id: string; name: string } | null; changes: Change[]; createdAt: string }
+/** project는 여러 프로젝트의 이력을 한데 모은 새 소식에서만 들어 있다. */
+export interface Activity {
+  id: string;
+  action: string;
+  actor: { id: string; name: string } | null;
+  changes: Change[];
+  createdAt: string;
+  project?: { id: string; name: string };
+}

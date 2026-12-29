@@ -1,15 +1,15 @@
 import { type Change, optionBody, type OptionBody, type ProjectOption, removeOptionQuery, reorderBody, type StatusKind } from '@ilgam/contract';
 import { Body, Controller, Delete, HttpCode, Inject, Param, Patch, Post, Put, Query } from '@nestjs/common';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull, min, sql } from 'drizzle-orm';
 import { User } from '../accounts/auth.guard.js';
 import type { CurrentUser } from '../accounts/sessions.js';
-import { record } from '../common/activity.js';
+import { record, recordMany } from '../common/activity.js';
 import { invalid, notFound } from '../common/errors.js';
 import { IdPipe, ZodPipe } from '../common/pipes.js';
 import { DB, type Db, type Tx } from '../db/db.js';
-import { activityLogs, projects, projectStatuses, projectTypes, tasks } from '../db/schema.js';
-import { statusDates } from '../tasks/tasks.controller.js';
-import { projectAccess } from './access.js';
+import { projectStatuses, projectTypes, tasks } from '../db/schema.js';
+import { ORDER_GAP, statusDates } from '../tasks/tasks.controller.js';
+import { lockProject, projectAccess } from './access.js';
 
 type Which = 'status' | 'type';
 type Row = typeof projectStatuses.$inferSelect;
@@ -65,6 +65,8 @@ export class OptionsController {
       if (next.length !== middle.length || new Set(body.ids).size !== middle.length || next.includes(undefined)) {
         throw invalid({ ids: '상태 목록이 바뀌었습니다. 화면을 새로 고친 뒤 다시 해 보세요.' });
       }
+      // 순서가 그대로면 이력을 남기지 않는다.
+      if (middle.every((row, at) => row.id === body.ids[at])) return;
       await this.arrange(tx, rows, next as Row[]);
       const list = (items: Row[]) => items.map((row) => row.name).join(', ');
       await record(tx, { action: 'status.reordered', actorId: user.id, projectId, changes: [{ field: 'order', from: list(middle), to: list(next as Row[]) }] });
@@ -89,11 +91,11 @@ export class OptionsController {
     return this.remove('type', user, projectId, id, query.moveTo);
   }
 
-  /** 프로젝트를 잠가 상태와 유형을 한 번에 한 사람만 바꾸게 한다. */
-  private async change<T>(user: CurrentUser, projectId: string, run: (tx: Tx) => Promise<T>): Promise<T> {
-    await projectAccess(this.db, user, projectId, 'manage');
+  /** 프로젝트를 잡아 상태와 유형을 한 번에 한 사람만 바꾸게 하고, 그동안 업무를 쓰는 요청은 기다리게 한다. */
+  private change<T>(user: CurrentUser, projectId: string, run: (tx: Tx) => Promise<T>): Promise<T> {
     return this.db.transaction(async (tx) => {
-      await tx.select({ id: projects.id }).from(projects).where(eq(projects.id, projectId)).for('update');
+      await lockProject(tx, projectId, 'change');
+      await projectAccess(tx, user, projectId, 'manage');
       return run(tx);
     });
   }
@@ -150,15 +152,29 @@ export class OptionsController {
       const row = rows.find((item) => item.id === id);
       if (!row) throw notFound();
       if (row.kind !== 'custom') throw invalid({ id: TEXT[which].basic });
-      const used = await tx.select({ id: tasks.id }).from(tasks).where(eq(column, id));
+      // 휴지통의 업무도 이 상태나 유형을 가리키므로 함께 옮긴다.
+      const used = await tx.select({ id: tasks.id, deletedAt: tasks.deletedAt }).from(tasks).where(eq(column, id));
       const changes: Change[] = [{ field: 'name', from: row.name, to: null }];
       if (used.length) {
         const target = rows.find((item) => item.id === moveTo && item.id !== id);
-        if (!target) throw invalid({ moveTo: `업무가 ${used.length}개 남아 있습니다. ${TEXT[which].move}` });
+        if (!target) {
+          const trashed = used.filter((task) => task.deletedAt).length;
+          throw invalid({ moveTo: `업무가 ${used.length}개 남아 있습니다${trashed ? `(휴지통 ${trashed}개 포함)` : ''}. ${TEXT[which].move}` });
+        }
         const now = new Date();
-        const set = which === 'status' ? { statusId: target.id, ...statusDates('custom', target.kind as StatusKind, now) } : { typeId: target.id };
-        await tx.update(tasks).set({ ...set, updatedAt: now }).where(eq(column, id));
-        await tx.insert(activityLogs).values(used.map((task) => ({
+        if (which === 'status') {
+          // 자리를 정하지 않고 옮긴 업무는 칸 맨 위에 놓인다. 옮기는 업무끼리는 보이던 순서를 지킨다.
+          const [edge] = await tx.select({ top: min(tasks.boardOrder) }).from(tasks)
+            .where(and(eq(tasks.projectId, projectId), eq(tasks.statusId, target.id), isNull(tasks.deletedAt)));
+          await tx.execute(sql`
+            update tasks set board_order = ${edge?.top ?? ORDER_GAP} - placed.n * ${ORDER_GAP}
+            from (select id, row_number() over (order by board_order desc, created_at asc, id asc) as n from tasks where status_id = ${id}) as placed
+            where tasks.id = placed.id`);
+          await tx.update(tasks).set({ statusId: target.id, ...statusDates('custom', target.kind as StatusKind, now), updatedAt: now }).where(eq(tasks.statusId, id));
+        } else {
+          await tx.update(tasks).set({ typeId: target.id, updatedAt: now }).where(eq(tasks.typeId, id));
+        }
+        await recordMany(tx, used.map((task) => ({
           action: 'task.updated', actorId: user.id, projectId, taskId: task.id, changes: [{ field: which, from: row.name, to: target.name }],
         })));
         changes.push({ field: 'moved', from: `${used.length}개`, to: target.name });

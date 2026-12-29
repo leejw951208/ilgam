@@ -60,10 +60,9 @@ const toTask = (user: CurrentUser, { task, project, type, status, bundleName, as
   canEdit: user.isAdmin || myRole !== null,
 });
 
-/** 휴지통에 있는 업무는 trashed로만 찾는다. */
-export async function findTask(db: Executor, user: CurrentUser, id: string, trashed = false): Promise<Task | null> {
-  const [row] = await select(db, user)
-    .where(and(eq(tasks.id, id), visible(user), trashed ? isNotNull(tasks.deletedAt) : isNull(tasks.deletedAt)));
+/** 휴지통에 있는 업무는 찾지 않는다. */
+export async function findTask(db: Executor, user: CurrentUser, id: string): Promise<Task | null> {
+  const [row] = await select(db, user).where(and(eq(tasks.id, id), visible(user), isNull(tasks.deletedAt)));
   return row ? toTask(user, row) : null;
 }
 
