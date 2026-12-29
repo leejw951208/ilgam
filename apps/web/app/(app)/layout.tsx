@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { type ReactNode, Suspense, useEffect } from 'react';
 import { Sidebar } from '@/components/sidebar';
+import { ToastProvider } from '@/components/toast';
 import { ErrorText } from '@/components/ui';
 import { ApiError } from '@/lib/api';
 import { useMe } from '@/lib/queries';
@@ -40,9 +41,11 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           );
         })}
       </nav>
+      <ToastProvider>
       <main className={`flex w-full flex-col gap-5 px-4 pt-5 pb-24 md:px-7 md:pb-12 ${wide ? 'max-w-[1536px] md:pt-0' : 'max-w-3xl md:pt-[22px]'}`}>
         <Suspense>{children}</Suspense>
       </main>
+      </ToastProvider>
     </div>
   );
 }

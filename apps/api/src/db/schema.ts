@@ -87,6 +87,9 @@ export const tasks = pgTable('tasks', {
   createdBy: uuid('created_by').notNull().references(() => users.id),
   createdAt: createdAt(),
   updatedAt: time('updated_at').notNull().defaultNow(),
+  // 값이 있으면 휴지통에 있는 업무다.
+  deletedAt: time('deleted_at'),
+  deletedBy: uuid('deleted_by').references(() => users.id),
 }, (t) => [
   // 다른 프로젝트의 상태나 유형이 들어가지 않게 한다.
   foreignKey({ columns: [t.projectId, t.statusId], foreignColumns: [projectStatuses.projectId, projectStatuses.id] }),

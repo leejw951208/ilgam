@@ -15,6 +15,13 @@
       "when": 1798543476262,
       "tag": "0001_immutable_activity_logs",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798550234406,
+      "tag": "0002_fine_masque",
+      "breakpoints": true
     }
   ]
 }

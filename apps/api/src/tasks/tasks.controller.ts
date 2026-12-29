@@ -2,18 +2,21 @@ import {
   type Activity, type Change, createTaskBody, type CreateTaskBody, cursorQuery, type Page, type StatusKind, type Task, taskQuery,
   updateTaskBody, type UpdateTaskBody,
 } from '@ilgam/contract';
-import { Body, Controller, Get, Inject, Param, Patch, Post, Query } from '@nestjs/common';
-import { and, asc, eq, isNotNull } from 'drizzle-orm';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query } from '@nestjs/common';
+import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { z } from 'zod';
 import { User } from '../accounts/auth.guard.js';
 import type { CurrentUser } from '../accounts/sessions.js';
 import { listActivities, record } from '../common/activity.js';
-import { invalid, notFound } from '../common/errors.js';
+import { forbidden, invalid, notFound } from '../common/errors.js';
 import { IdPipe, ZodPipe } from '../common/pipes.js';
 import { DB, type Db, type Executor } from '../db/db.js';
 import { activityLogs, projectMembers, projects, projectStatuses, projectTypes, tasks, users } from '../db/schema.js';
-import { projectAccess } from '../projects/access.js';
+import { canEdit, canManage, projectAccess } from '../projects/access.js';
 import { findTask, listTasks } from './task-query.js';
+
+/** 삭제한 사람이 스스로 되돌릴 수 있는 시간 */
+const UNDO_MS = 10 * 60_000;
 
 /** 상태가 바뀔 때 시작일과 완료일에 생기는 변화 */
 export function statusDates(from: StatusKind, to: StatusKind, now: Date): { startedAt?: Date | null; completedAt?: Date | null } {
@@ -29,7 +32,8 @@ export class TasksController {
 
   @Get()
   async list(@User() user: CurrentUser, @Query(new ZodPipe(taskQuery)) query: z.output<typeof taskQuery>): Promise<Page<Task>> {
-    if (query.projectId) await projectAccess(this.db, user, query.projectId);
+    if (query.deleted && !query.projectId) throw invalid({ projectId: '휴지통은 프로젝트를 골라야 볼 수 있습니다.' });
+    if (query.projectId) await projectAccess(this.db, user, query.projectId, query.deleted ? 'manage' : 'view');
     return listTasks(this.db, user, query);
   }
 
@@ -71,7 +75,7 @@ export class TasksController {
   ): Promise<Task> {
     await this.db.transaction(async (tx) => {
       // 잠근 뒤 읽어야 이력의 이전 값이 실제 이전 값과 같다.
-      const [locked] = await tx.select({ projectId: tasks.projectId }).from(tasks).where(eq(tasks.id, id)).for('update');
+      const [locked] = await tx.select({ projectId: tasks.projectId }).from(tasks).where(and(eq(tasks.id, id), isNull(tasks.deletedAt))).for('update');
       if (!locked) throw notFound();
       const { projectId } = locked;
       await projectAccess(tx, user, projectId, 'edit');
@@ -113,6 +117,55 @@ export class TasksController {
       await record(tx, { action: 'task.updated', actorId: user.id, projectId, taskId: id, changes });
     });
     return this.detail(user, id);
+  }
+
+  /** 휴지통으로 옮긴다. */
+  @Delete(':id')
+  @HttpCode(204)
+  async remove(@User() user: CurrentUser, @Param('id', IdPipe) id: string): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const [task] = await tx.select().from(tasks).where(and(eq(tasks.id, id), isNull(tasks.deletedAt))).for('update');
+      if (!task) throw notFound();
+      await projectAccess(tx, user, task.projectId, 'edit');
+      await tx.update(tasks).set({ deletedAt: new Date(), deletedBy: user.id }).where(eq(tasks.id, id));
+      await record(tx, {
+        action: 'task.deleted', actorId: user.id, projectId: task.projectId, taskId: id, changes: [{ field: 'title', from: null, to: task.title }],
+      });
+    });
+  }
+
+  /** 프로젝트 관리자는 언제든, 삭제한 사람은 잠깐 동안 되돌릴 수 있다. */
+  @Post(':id/restore')
+  @HttpCode(200)
+  async restore(@User() user: CurrentUser, @Param('id', IdPipe) id: string): Promise<Task> {
+    await this.db.transaction(async (tx) => {
+      const [task] = await tx.select().from(tasks).where(and(eq(tasks.id, id), isNotNull(tasks.deletedAt))).for('update');
+      if (!task) throw notFound();
+      const { role } = await projectAccess(tx, user, task.projectId);
+      const own = task.deletedBy === user.id && canEdit(user, role) && Date.now() - task.deletedAt!.getTime() < UNDO_MS;
+      if (!canManage(user, role) && !own) throw forbidden('휴지통의 업무는 프로젝트 관리자가 되돌릴 수 있습니다.');
+      await tx.update(tasks).set({ deletedAt: null, deletedBy: null }).where(eq(tasks.id, id));
+      await record(tx, {
+        action: 'task.restored', actorId: user.id, projectId: task.projectId, taskId: id, changes: [{ field: 'title', from: null, to: task.title }],
+      });
+    });
+    return this.detail(user, id);
+  }
+
+  /** 휴지통에서 완전히 지운다. 이력은 남는다. */
+  @Delete(':id/permanent')
+  @HttpCode(204)
+  async purge(@User() user: CurrentUser, @Param('id', IdPipe) id: string): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const [task] = await tx.select().from(tasks).where(eq(tasks.id, id)).for('update');
+      if (!task) throw notFound();
+      await projectAccess(tx, user, task.projectId, 'manage');
+      if (!task.deletedAt) throw notFound();
+      await tx.delete(tasks).where(eq(tasks.id, id));
+      await record(tx, {
+        action: 'task.purged', actorId: user.id, projectId: task.projectId, taskId: id, changes: [{ field: 'title', from: task.title, to: null }],
+      });
+    });
   }
 
   @Get(':id/activities')

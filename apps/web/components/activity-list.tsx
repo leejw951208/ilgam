@@ -9,6 +9,9 @@ import { Loadable, MoreButton } from './ui';
 
 const ACTIONS: Record<string, string> = {
   'task.created': '업무를 등록했습니다',
+  'task.deleted': '업무를 휴지통으로 옮겼습니다',
+  'task.restored': '휴지통의 업무를 되돌렸습니다',
+  'task.purged': '업무를 완전히 삭제했습니다',
   'project.created': '프로젝트를 만들었습니다',
   'project.member_added': '멤버를 넣었습니다',
   'project.member_role_changed': '역할을 바꿨습니다',

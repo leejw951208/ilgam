@@ -57,6 +57,8 @@ export const taskQuery = z.object({
   projectId: uuid.optional(),
   assignee: z.literal('me').optional(),
   done: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+  /** 휴지통. 프로젝트 관리자만 볼 수 있고 projectId가 있어야 한다. */
+  deleted: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   cursor: z.string().max(500).optional(),
 });
 export const cursorQuery = z.object({ cursor: z.string().max(500).optional() });
@@ -114,6 +116,9 @@ export interface Task {
   completedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  /** 휴지통에 있을 때만 값이 있다. */
+  deletedAt: string | null;
+  deletedBy: { id: string; name: string } | null;
   canEdit: boolean;
 }
 export interface Change { field: string; from: string | null; to: string | null }

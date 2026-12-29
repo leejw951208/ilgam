@@ -2,15 +2,19 @@
 
 import type { Task } from '@ilgam/contract';
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useRouter } from 'next/navigation';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { api } from '@/lib/api';
 import { daysLeft, formatDate, seoulDate } from '@/lib/dates';
 import { isComposingEnter } from '@/lib/ime';
-import { useMe, useProject, useTask, useUpdateTask } from '@/lib/queries';
+import { useMe, useProject, useRemoveTask, useTask, useUpdateTask } from '@/lib/queries';
 import { useDraft } from '@/lib/use-draft';
 import { ActivityList } from './activity-list';
 import { DateField } from './date-field';
 import { Avatar, Icon, TypeMark } from './marks';
 import { StatusRail } from './status';
+import { useToast } from './toast';
 import { ErrorText, Loadable } from './ui';
 
 const TITLE = 'text-[22px] leading-[30px] font-extrabold tracking-[-0.03em]';
@@ -20,15 +24,31 @@ const SECTION = 'heading mt-5 mb-2 block border-t border-line pt-[18px]';
 export function TaskDetail({ id, onClose, flush = false }: { id: string; onClose?: () => void; flush?: boolean }) {
   const query = useTask(id);
   const task = query.data;
+  const client = useQueryClient();
+  const router = useRouter();
+  const [removed, setRemoved] = useState(false);
+  const wasRemoved = useRef(false);
+  // 지운 업무가 남아 있다가 뒤로 가기로 다시 보이지 않게, 화면이 닫힐 때 받아 둔 내용을 버린다.
+  useEffect(() => () => { if (wasRemoved.current) client.removeQueries({ queryKey: ['tasks', 'detail', id] }); }, [client, id]);
+  const onRemoved = () => {
+    wasRemoved.current = true;
+    setRemoved(true);
+    if (onClose) onClose();
+    else if (task) router.replace(`/projects/${task.project.id}`);
+  };
+  if (removed) return null;
   return (
     <>
       <div className={`sticky top-0 z-2 flex h-[52px] items-center gap-2 border-b border-line bg-surface text-muted ${flush ? '' : 'pr-3 pl-6'}`}>
         {task && <Link href={`/projects/${task.project.id}`} className="truncate hover:text-ink hover:underline">{task.project.name}</Link>}
-        {onClose && (
-          <button type="button" aria-label="상세 닫기" className="ml-auto grid size-[34px] shrink-0 place-items-center rounded-[5px] hover:bg-mist hover:text-ink" onClick={onClose}>
-            <Icon name="close" className="size-[18px]" />
-          </button>
-        )}
+        <div className="ml-auto flex shrink-0">
+          {task?.canEdit && <TaskMenu task={task} onRemoved={onRemoved} />}
+          {onClose && (
+            <button type="button" aria-label="상세 닫기" className={HEAD_BUTTON} onClick={onClose}>
+              <Icon name="close" className="size-[18px]" />
+            </button>
+          )}
+        </div>
       </div>
       <div className={`pt-5 pb-10 ${flush ? '' : 'px-6'}`}>
         <Loadable query={query}>
@@ -42,6 +62,55 @@ export function TaskDetail({ id, onClose, flush = false }: { id: string; onClose
         </Loadable>
       </div>
     </>
+  );
+}
+
+const HEAD_BUTTON = 'grid size-[34px] place-items-center rounded-[5px] hover:bg-mist hover:text-ink';
+
+function TaskMenu({ task, onRemoved }: { task: Task; onRemoved: () => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const client = useQueryClient();
+  const remove = useRemoveTask();
+  const toast = useToast();
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    // 메뉴만 닫고 상세 창은 그대로 두려고 먼저 받아서 멈춘다.
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); button.current?.focus(); } };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey, true);
+    return () => { document.removeEventListener('pointerdown', onPointer); document.removeEventListener('keydown', onKey, true); };
+  }, [open]);
+  const message = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
+  // 이 메뉴는 삭제와 함께 사라지므로, 되돌리기는 화면에 매이지 않게 직접 요청한다.
+  const undo = () => api<Task>(`/tasks/${task.id}/restore`, 'POST').then(
+    () => {
+      void client.invalidateQueries({ queryKey: ['tasks'] });
+      void client.invalidateQueries({ queryKey: ['activities'] });
+      toast('업무를 되돌렸습니다');
+    },
+    (error) => toast(message(error, '되돌리지 못했습니다.')),
+  );
+  const run = () => {
+    setOpen(false);
+    remove.mutate(task.id, {
+      onSuccess: () => { onRemoved(); toast(`‘${task.title}’ 업무를 휴지통으로 옮겼습니다`, { label: '되돌리기', run: undo }); },
+      onError: (error) => toast(message(error, '삭제하지 못했습니다.')),
+    });
+  };
+  return (
+    <div ref={box} className="relative">
+      <button ref={button} type="button" aria-label="업무 메뉴" aria-haspopup="menu" aria-expanded={open} className={HEAD_BUTTON} disabled={remove.isPending} onClick={() => setOpen(!open)}>
+        <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden className="size-[18px]"><circle cx="3" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="13" cy="8" r="1.4" /></svg>
+      </button>
+      {open && (
+        <div role="menu" className="absolute top-full right-0 z-10 mt-1 min-w-[152px] rounded-[7px] border border-edge bg-surface p-[5px] text-ink shadow-lg">
+          <button type="button" role="menuitem" autoFocus className="flex min-h-[34px] w-full items-center rounded px-2.5 font-medium hover:bg-now-soft" onClick={run}>업무 삭제</button>
+        </div>
+      )}
+    </div>
   );
 }
 
