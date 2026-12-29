@@ -3,7 +3,7 @@ import {
   updateTaskBody, type UpdateTaskBody,
 } from '@ilgam/contract';
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query } from '@nestjs/common';
-import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, ne } from 'drizzle-orm';
 import type { z } from 'zod';
 import { User } from '../accounts/auth.guard.js';
 import type { CurrentUser } from '../accounts/sessions.js';
@@ -103,7 +103,8 @@ export class TasksController {
         const [status] = await tx
           .select().from(projectStatuses).where(and(eq(projectStatuses.projectId, projectId), eq(projectStatuses.id, body.statusId)));
         if (!status) throw invalid({ statusId: '이 프로젝트에 없는 상태입니다.' });
-        Object.assign(set, { statusId: status.id }, statusDates(before.status.kind, status.kind, new Date()));
+        // 자리를 따로 정하지 않으면 옮겨 간 칸의 맨 위에 놓는다.
+        Object.assign(set, { statusId: status.id, boardOrder: -Date.now() }, statusDates(before.status.kind, status.kind, new Date()));
         changes.push({ field: 'status', from: before.status.name, to: status.name });
       }
       if (body.bundleId !== undefined && body.bundleId !== (before.bundle?.id ?? null)) {
@@ -120,9 +121,11 @@ export class TasksController {
         set.dueDate = body.dueDate;
         changes.push({ field: 'dueDate', from: before.dueDate, to: body.dueDate });
       }
-      if (!changes.length) return;
+      if (body.beforeId !== undefined) set.boardOrder = await this.placeBefore(tx, projectId, set.statusId ?? before.status.id, id, body.beforeId);
+      if (!changes.length && set.boardOrder === undefined) return;
       await tx.update(tasks).set({ ...set, updatedAt: new Date() }).where(eq(tasks.id, id));
-      await record(tx, { action: 'task.updated', actorId: user.id, projectId, taskId: id, changes });
+      // 칸 안에서 자리만 바꾼 것은 이력에 남기지 않는다.
+      if (changes.length) await record(tx, { action: 'task.updated', actorId: user.id, projectId, taskId: id, changes });
     });
     return this.detail(user, id);
   }
@@ -201,6 +204,20 @@ export class TasksController {
     const [type] = await db.select().from(projectTypes).where(and(eq(projectTypes.projectId, projectId), eq(projectTypes.id, typeId)));
     if (!type) throw invalid({ typeId: '이 프로젝트에 없는 유형입니다.' });
     return type;
+  }
+
+  /** 같은 칸의 beforeId 바로 앞(null이면 맨 아래)에 놓을 때의 자리 값 */
+  private async placeBefore(db: Executor, projectId: string, statusId: string, id: string, beforeId: string | null): Promise<number> {
+    const column = await db
+      .select({ id: tasks.id, order: tasks.boardOrder })
+      .from(tasks)
+      .where(and(eq(tasks.projectId, projectId), eq(tasks.statusId, statusId), isNull(tasks.deletedAt), ne(tasks.id, id)))
+      .orderBy(asc(tasks.boardOrder), desc(tasks.createdAt), desc(tasks.id));
+    if (beforeId === null) return column.length ? column.at(-1)!.order + 1000 : -Date.now();
+    const at = column.findIndex((task) => task.id === beforeId);
+    if (at < 0) throw invalid({ beforeId: '같은 칸에 있는 업무 앞에만 놓을 수 있습니다.' });
+    const next = column[at]!.order;
+    return at === 0 ? next - 1000 : (column[at - 1]!.order + next) / 2;
   }
 
   private async findBundle(db: Executor, projectId: string, bundleId: string): Promise<string> {

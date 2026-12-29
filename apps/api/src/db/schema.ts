@@ -1,7 +1,7 @@
 import type { Change, Role, StatusKind, TypeKind } from '@ilgam/contract';
 import { sql } from 'drizzle-orm';
 import {
-  bigint, boolean, date, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid,
+  bigint, boolean, date, doublePrecision, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid,
 } from 'drizzle-orm/pg-core';
 
 const id = () => uuid('id').primaryKey().defaultRandom();
@@ -90,6 +90,8 @@ export const tasks = pgTable('tasks', {
   typeId: uuid('type_id').notNull(),
   statusId: uuid('status_id').notNull(),
   bundleId: uuid('bundle_id'),
+  // 현황판 칸 안의 자리. 작을수록 위다. 새로 놓을 때 -(지금 시각)을 넣어 맨 위로 보내고, 사이에 놓을 때는 양옆의 중간값을 넣는다.
+  boardOrder: doublePrecision('board_order').notNull().default(sql`(-extract(epoch from clock_timestamp()) * 1000)`),
   assigneeId: uuid('assignee_id').references(() => users.id),
   dueDate: date('due_date', { mode: 'string' }),
   startedAt: time('started_at'),

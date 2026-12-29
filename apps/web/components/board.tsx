@@ -59,7 +59,8 @@ export function Board({ project }: { project: ProjectDetail }) {
   const [types, setTypes] = useState<string[]>([]);
   // 끄는 중인 업무. 놓는 순간 바로 읽어야 해서 화면 상태와 따로 둔다.
   const dragging = useRef<string | null>(null);
-  const [over, setOver] = useState<string | null>(null);
+  // 카드를 놓을 자리. beforeId는 그 앞에 놓을 카드이고, null이면 칸 맨 아래다.
+  const [drop, setDrop] = useState<{ statusId: string; beforeId: string | null } | null>(null);
   const [root, width] = useWidth();
   const lanes = useRef<HTMLDivElement>(null);
 
@@ -86,19 +87,42 @@ export function Board({ project }: { project: ProjectDetail }) {
   const toggleType = (id: string) => setTypes(project.types.filter((t) => (t.id === id) !== types.includes(t.id)).map((t) => t.id));
   const whoName = who === null ? NOBODY : project.members.find((m) => m.id === who)?.name;
 
-  const moveTo = (task: Task, statusId: string) => {
+  // 칸 안에서는 직접 놓은 순서대로 보인다. 완료 칸은 최근에 끝낸 순이다.
+  const laneOf = (status: { id: string; kind: StatusKind }) => {
+    const list = shown.filter((task) => task.status.id === status.id);
+    return status.kind === 'done' ? list : list.sort((a, b) => a.order - b.order || b.createdAt.localeCompare(a.createdAt));
+  };
+  /** beforeId를 주면 그 카드 앞(null이면 맨 아래)에 놓는다. 주지 않으면 옮겨 간 칸의 맨 위에 놓인다. */
+  const moveTo = (task: Task, statusId: string, beforeId?: string | null) => {
     const status = project.statuses.find((s) => s.id === statusId);
-    if (!status || task.status.id === statusId) return;
-    move.mutate({ id: task.id, statusId }, {
-      onSuccess: () => toast(`‘${task.title}’ 상태를 ${ro(status.name)} 바꿨습니다`),
-      onError: (error) => toast(error instanceof Error ? error.message : '상태를 바꾸지 못했습니다.'),
+    const changed = task.status.id !== statusId;
+    if (!status || (!changed && beforeId === undefined)) return;
+    move.mutate({ id: task.id, ...(changed && { statusId }), ...(beforeId !== undefined && { beforeId }) }, {
+      onSuccess: () => { if (changed) toast(`‘${task.title}’ 상태를 ${ro(status.name)} 바꿨습니다`); },
+      onError: (error) => toast(error instanceof Error ? error.message : '옮기지 못했습니다.'),
     });
   };
-  const drop = (statusId: string) => {
+  const onDrop = (status: { id: string; kind: StatusKind }) => {
     const task = all.find((t) => t.id === dragging.current);
+    const beforeId = drop?.statusId === status.id ? drop.beforeId : null;
     dragging.current = null;
-    setOver(null);
-    if (task) moveTo(task, statusId);
+    setDrop(null);
+    if (!task) return;
+    if (status.kind === 'done') return moveTo(task, status.id);
+    // 제자리에 놓았으면 아무것도 하지 않는다.
+    const lane = laneOf(status);
+    const next = lane[lane.findIndex((t) => t.id === task.id) + 1]?.id ?? null;
+    if (task.status.id === status.id && beforeId === next) return;
+    moveTo(task, status.id, beforeId);
+  };
+  /** 끄는 동안 마우스 위치로 놓을 자리를 정한다. 카드의 위쪽 절반에 있으면 그 카드 앞이다. */
+  const onDragOver = (e: React.DragEvent<HTMLElement>, status: { id: string; kind: StatusKind }) => {
+    if (!dragging.current) return;
+    e.preventDefault();
+    const cards = [...e.currentTarget.querySelectorAll<HTMLElement>('[data-card]')].filter((card) => card.dataset.card !== dragging.current);
+    const below = status.kind === 'done' ? undefined : cards.find((card) => { const box = card.getBoundingClientRect(); return e.clientY < box.top + box.height / 2; });
+    const beforeId = below?.dataset.card ?? null;
+    setDrop((current) => (current?.statusId === status.id && current.beforeId === beforeId ? current : { statusId: status.id, beforeId }));
   };
 
   return (
@@ -126,13 +150,15 @@ export function Board({ project }: { project: ProjectDetail }) {
       </div>
       <div ref={lanes} className="relative grid min-h-0 flex-1 auto-cols-[minmax(238px,1fr)] grid-flow-col grid-rows-[minmax(0,1fr)] overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {project.statuses.map((status, index) => {
-          const list = shown.filter((task) => task.status.id === status.id);
+          const list = laneOf(status);
+          const target = drop?.statusId === status.id && status.kind !== 'done' ? drop : null;
+          const rest = list.filter((task) => task.id !== dragging.current);
           const first = index === 0 ? 'pl-7' : '';
           return (
             <section
               key={status.id} aria-label={status.name}
-              onDragOver={(e) => { if (dragging.current) { e.preventDefault(); setOver(status.id); } }} onDrop={(e) => { e.preventDefault(); drop(status.id); }}
-              className={`flex min-h-0 min-w-0 flex-col ${LANE[status.kind]} ${over === status.id ? 'shadow-[inset_0_0_0_2px_var(--color-accent)]' : ''}`}
+              onDragOver={(e) => onDragOver(e, status)} onDrop={(e) => { e.preventDefault(); onDrop(status); }}
+              className={`flex min-h-0 min-w-0 flex-col ${LANE[status.kind]} ${drop?.statusId === status.id ? 'shadow-[inset_0_0_0_2px_var(--color-accent)]' : ''}`}
             >
               <h2 className={`flex h-10 shrink-0 items-center justify-between px-4 text-[15px] font-bold tracking-[-0.015em] ${first} ${HEAD[status.kind]}`}>
                 {status.name}<span className="font-semibold">{list.length}{status.kind === 'done' && done.hasNextPage ? '+' : ''}</span>
@@ -142,7 +168,8 @@ export function Board({ project }: { project: ProjectDetail }) {
                 {list.map((task) => (
                   <Card
                     key={task.id} task={task} project={project} today={today} showBundle={!bundleKey} open={opened === task.id} busy={move.isPending && move.variables.id === task.id}
-                    moveTo={moveTo} onDrag={(id) => { dragging.current = id; }} onDragEnd={() => { dragging.current = null; setOver(null); }}
+                    mark={!target ? null : target.beforeId === task.id ? 'before' : target.beforeId === null && rest.at(-1)?.id === task.id ? 'after' : null}
+                    moveTo={moveTo} onDrag={(id) => { dragging.current = id; }} onDragEnd={() => { dragging.current = null; setDrop(null); }}
                   />
                 ))}
                 {status.kind === 'done' && <li><MoreButton query={done} /></li>}
@@ -383,10 +410,13 @@ function QuickCard({ project, who, whoName, typeId, bundle, active }: QuickProps
 
 interface CardProps {
   task: Task; project: ProjectDetail; today: string; showBundle: boolean; open: boolean; busy: boolean;
+  /** 끌어 온 카드가 이 카드의 앞이나 뒤에 놓일 때 그 자리에 선을 긋는다. */
+  mark: 'before' | 'after' | null;
   moveTo: (task: Task, statusId: string) => void; onDrag: (id: string) => void; onDragEnd: () => void;
 }
 
-function Card({ task, project, today, showBundle, open, busy, moveTo, onDrag, onDragEnd }: CardProps) {
+function Card({ task, project, today, showBundle, open, busy, mark, moveTo, onDrag, onDragEnd }: CardProps) {
+  const line = mark === 'before' ? 'before:absolute before:inset-x-0 before:-top-[5px] before:h-[3px] before:rounded before:bg-accent' : mark === 'after' ? 'before:absolute before:inset-x-0 before:-bottom-[5px] before:h-[3px] before:rounded before:bg-accent' : '';
   const path = usePathname();
   const done = task.completedAt !== null;
   const late = !done && task.dueDate !== null && task.dueDate < today;
@@ -429,7 +459,7 @@ function Card({ task, project, today, showBundle, open, busy, moveTo, onDrag, on
     );
   }
   return (
-    <li {...drag} className={`relative shrink-0 rounded border bg-surface px-3 py-[9px] ${open ? 'border-accent shadow-[inset_0_0_0_1px_var(--color-accent)]' : 'border-[#c4c2be] hover:border-accent'} ${busy ? 'opacity-50' : ''}`}>
+    <li {...drag} className={`relative shrink-0 rounded border bg-surface px-3 py-[9px] ${line} ${open ? 'border-accent shadow-[inset_0_0_0_1px_var(--color-accent)]' : 'border-[#c4c2be] hover:border-accent'} ${busy ? 'opacity-50' : ''}`}>
       <div className="flex items-start justify-between gap-1.5">{title('font-semibold')}{status('right', '-mt-[3px] -mr-[5px]')}</div>
       <div className="mt-1 flex gap-3 text-muted"><TypeLabel name={task.type.name} />{showBundle && task.bundle && <span className="truncate">{task.bundle.name}</span>}</div>
       <div className="mt-[7px] flex items-center justify-between gap-2 whitespace-nowrap text-muted">

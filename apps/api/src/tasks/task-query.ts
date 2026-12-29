@@ -48,6 +48,7 @@ const toTask = (user: CurrentUser, { task, project, type, status, bundleName, as
   type,
   status,
   bundle: task.bundleId ? { id: task.bundleId, name: bundleName! } : null,
+  order: task.boardOrder,
   assignee: task.assigneeId ? { id: task.assigneeId, name: assigneeName!, isProjectMember: assigneeRole !== null } : null,
   dueDate: task.dueDate,
   startedAt: task.startedAt?.toISOString() ?? null,

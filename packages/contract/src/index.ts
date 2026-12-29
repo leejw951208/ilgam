@@ -65,6 +65,8 @@ export const updateTaskBody = z.object({
   description: z.string().max(20000, '20000자까지 입력할 수 있습니다.').optional(),
   typeId: uuid.optional(),
   statusId: uuid.optional(),
+  /** 현황판에서 이 업무 바로 앞에 놓는다. null이면 칸 맨 아래에 놓는다. */
+  beforeId: uuid.nullable().optional(),
   bundleId: uuid.nullable().optional(),
   assigneeId: uuid.nullable().optional(),
   dueDate: date.nullable().optional(),
@@ -138,6 +140,8 @@ export interface Task {
   type: { id: string; name: string; kind: TypeKind };
   status: { id: string; name: string; kind: StatusKind };
   bundle: { id: string; name: string } | null;
+  /** 현황판 칸 안의 자리. 작을수록 위에 놓인다. */
+  order: number;
   assignee: { id: string; name: string; isProjectMember: boolean } | null;
   dueDate: string | null;
   startedAt: string | null;
