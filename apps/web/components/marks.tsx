@@ -27,6 +27,19 @@ export const Logo = () => (
   </span>
 );
 
+/** 상태 표시. 빈 네모가 차오르다가 완료에서 꽉 찬다. 색이 없어도 모양으로 구별된다. */
+export function StatusMark({ kind, className = 'size-4' }: { kind: 'todo' | 'in_progress' | 'custom' | 'done'; className?: string }) {
+  const box = (stroke: string) => <rect x="1.9" y="1.9" width="12.2" height="12.2" rx="2.4" fill="#fff" stroke={stroke} strokeWidth="1.8" />;
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden className={`shrink-0 ${className}`}>
+      {kind === 'todo' && box('#73706b')}
+      {kind === 'in_progress' && <>{box('#6b6a61')}<path d="M2.8 9h10.4v3a1.2 1.2 0 0 1-1.2 1.2H4A1.2 1.2 0 0 1 2.8 12z" fill="#efbd1c" /></>}
+      {kind === 'custom' && <>{box('#33342f')}<path d="M2.8 5.6h10.4V12a1.2 1.2 0 0 1-1.2 1.2H4A1.2 1.2 0 0 1 2.8 12z" fill="#6b6a61" /></>}
+      {kind === 'done' && <><rect x="1" y="1" width="14" height="14" rx="3.2" fill="#26261f" /><path d="M4.6 8.3 7 10.7l4.5-5" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></>}
+    </svg>
+  );
+}
+
 /** 유형 이름의 첫 글자를 넣은 네모 */
 export const TypeMark = ({ name }: { name: string }) => (
   <span aria-hidden className="grid size-4 shrink-0 place-items-center rounded-[3px] border-[1.3px] border-current text-[10px] leading-none font-bold">{[...name][0]}</span>

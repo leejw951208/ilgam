@@ -62,6 +62,19 @@ export function useUpdateTask(id: string) {
   });
 }
 
+/** 현황판에서 상태만 바꾼다. 목록을 다시 읽을 때까지 끝나지 않은 것으로 본다. */
+export function useMoveTask() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, statusId }: { id: string; statusId: string }) => api<Task>(`/tasks/${id}`, 'PATCH', { statusId }),
+    onSuccess: (task) => {
+      client.setQueryData(['tasks', 'detail', task.id], task);
+      void client.invalidateQueries({ queryKey: ['activities', `/tasks/${task.id}/activities`] });
+      return client.invalidateQueries({ queryKey: ['tasks', 'list'] });
+    },
+  });
+}
+
 export const useTrash = (projectId: string) =>
   usePages<Task>(['tasks', 'list', 'trash', projectId], `/tasks?projectId=${projectId}&deleted=true`);
 
