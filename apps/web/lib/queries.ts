@@ -1,5 +1,5 @@
 import type {
-  Activity, CreateTaskBody, Invite, Me, Page, ProjectDetail, ProjectSummary, Task, UpdateTaskBody, User,
+  Activity, BundleList, CreateTaskBody, Invite, Me, Page, ProjectDetail, ProjectSummary, Task, UpdateTaskBody, User,
 } from '@ilgam/contract';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
@@ -30,7 +30,11 @@ function usePages<T>(key: unknown[], path: string) {
   });
 }
 
-export const useTasks = (filter: { projectId: string } | { assignee: 'me' }, done: boolean) => {
+/** 묶음과 묶음별 업무 수. 업무가 바뀌면 수도 바뀌므로 업무 목록과 같은 열쇠 아래에 둔다. */
+export const useBundles = (projectId: string | undefined) =>
+  useQuery({ queryKey: ['tasks', 'list', 'bundles', projectId], queryFn: () => api<BundleList>(`/projects/${projectId}/bundles`), enabled: !!projectId });
+
+export const useTasks = (filter: { projectId: string; bundleId?: string } | { assignee: 'me' }, done: boolean) => {
   const query = new URLSearchParams({ ...filter, done: String(done) });
   return usePages<Task>(['tasks', 'list', query.toString()], `/tasks?${query}`);
 };

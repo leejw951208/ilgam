@@ -11,7 +11,7 @@ import { listActivities, record } from '../common/activity.js';
 import { forbidden, invalid, notFound } from '../common/errors.js';
 import { IdPipe, ZodPipe } from '../common/pipes.js';
 import { DB, type Db, type Executor } from '../db/db.js';
-import { activityLogs, projectMembers, projects, projectStatuses, projectTypes, tasks, users } from '../db/schema.js';
+import { activityLogs, bundles, projectMembers, projects, projectStatuses, projectTypes, tasks, users } from '../db/schema.js';
 import { canEdit, canManage, projectAccess } from '../projects/access.js';
 import { findTask, listTasks } from './task-query.js';
 
@@ -47,11 +47,14 @@ export class TasksController {
         : (await tx.select().from(projectTypes).where(and(eq(projectTypes.projectId, projectId), eq(projectTypes.kind, 'other'))))[0]!;
       const [todo] = await tx
         .select().from(projectStatuses).where(and(eq(projectStatuses.projectId, projectId), eq(projectStatuses.kind, 'todo')));
+      if (body.bundleId) await this.findBundle(tx, projectId, body.bundleId);
       const assigneeId = body.assigneeId === undefined ? (role ? user.id : null) : body.assigneeId;
       if (assigneeId) await this.findAssignee(tx, projectId, assigneeId);
       const [task] = await tx
         .insert(tasks)
-        .values({ projectId, title: body.title, typeId: type.id, statusId: todo!.id, assigneeId, dueDate: body.dueDate, createdBy: user.id })
+        .values({
+          projectId, title: body.title, typeId: type.id, statusId: todo!.id, bundleId: body.bundleId, assigneeId, dueDate: body.dueDate, createdBy: user.id,
+        })
         .returning();
       await tx.update(users).set({ lastProjectId: projectId }).where(eq(users.id, user.id));
       await record(tx, {
@@ -102,6 +105,11 @@ export class TasksController {
         if (!status) throw invalid({ statusId: '이 프로젝트에 없는 상태입니다.' });
         Object.assign(set, { statusId: status.id }, statusDates(before.status.kind, status.kind, new Date()));
         changes.push({ field: 'status', from: before.status.name, to: status.name });
+      }
+      if (body.bundleId !== undefined && body.bundleId !== (before.bundle?.id ?? null)) {
+        const name = body.bundleId ? await this.findBundle(tx, projectId, body.bundleId) : null;
+        set.bundleId = body.bundleId;
+        changes.push({ field: 'bundle', from: before.bundle?.name ?? null, to: name });
       }
       if (body.assigneeId !== undefined && body.assigneeId !== (before.assignee?.id ?? null)) {
         const name = body.assigneeId ? await this.findAssignee(tx, projectId, body.assigneeId) : null;
@@ -193,6 +201,12 @@ export class TasksController {
     const [type] = await db.select().from(projectTypes).where(and(eq(projectTypes.projectId, projectId), eq(projectTypes.id, typeId)));
     if (!type) throw invalid({ typeId: '이 프로젝트에 없는 유형입니다.' });
     return type;
+  }
+
+  private async findBundle(db: Executor, projectId: string, bundleId: string): Promise<string> {
+    const [bundle] = await db.select({ name: bundles.name }).from(bundles).where(and(eq(bundles.projectId, projectId), eq(bundles.id, bundleId)));
+    if (!bundle) throw invalid({ bundleId: '이 프로젝트에 없는 묶음입니다.' });
+    return bundle.name;
   }
 
   private async findAssignee(db: Executor, projectId: string, userId: string): Promise<string> {

@@ -31,7 +31,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const width = board ? 'md:pt-0 md:pb-0' : path === '/' ? 'max-w-[1536px] md:pt-0 md:pb-12' : 'max-w-3xl md:pt-[22px] md:pb-12';
   return (
     <div className="md:grid md:grid-cols-[232px_minmax(0,1fr)]">
-      <Sidebar me={me} />
+      <Suspense><Sidebar me={me} /></Suspense>
       <nav aria-label="주 메뉴" className="fixed inset-x-0 bottom-0 z-10 flex border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
         {TABS.map((tab) => {
           const active = tab.match(path);

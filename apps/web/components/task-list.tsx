@@ -11,7 +11,7 @@ import { Icon, TypeLabel } from './marks';
 import { StatusRail, StatusSelect } from './status';
 import { Loadable, MoreButton } from './ui';
 
-type Filter = { projectId: string } | { assignee: 'me' };
+type Filter = { projectId: string; bundleId?: string } | { assignee: 'me' };
 type Show = 'project' | 'assignee';
 
 /** 줄과 열 제목이 함께 쓰는 열 너비. 좁으면 프로젝트(담당자)와 마감일 열을 뺀다. */

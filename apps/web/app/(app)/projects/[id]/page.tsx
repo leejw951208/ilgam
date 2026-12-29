@@ -1,18 +1,22 @@
 'use client';
 
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Board } from '@/components/board';
 import { QuickAdd } from '@/components/quick-add';
 import { TaskList } from '@/components/task-list';
 import { TaskScreen } from '@/components/task-screen';
 import { Loadable } from '@/components/ui';
-import { useProject } from '@/lib/queries';
+import { useBundles, useProject } from '@/lib/queries';
 
 export default function ProjectPage() {
   const { id } = useParams<{ id: string }>();
   const query = useProject(id);
   const project = query.data;
+  const { data: bundles } = useBundles(id);
+  const bundle = useSearchParams().get('bundle');
+  const router = useRouter();
+  const path = usePathname();
   return (
     <Loadable query={query}>
       {project && (
@@ -27,7 +31,14 @@ export default function ProjectPage() {
               {project.description && <p className="mt-1 whitespace-pre-wrap text-muted">{project.description}</p>}
             </div>
             {project.canEdit && <QuickAdd projectId={id} />}
-            <TaskList filter={{ projectId: id }} empty="남은 업무가 없습니다." />
+            {!!bundles?.items.length && (
+              <select className="chip self-start" aria-label="묶음" value={bundle ?? ''} onChange={(e) => router.push(e.target.value ? `${path}?bundle=${e.target.value}` : path, { scroll: false })}>
+                <option value="">전체 업무</option>
+                {bundles.items.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                <option value="none">묶음 없음</option>
+              </select>
+            )}
+            <TaskList key={bundle} filter={{ projectId: id, ...(bundle && { bundleId: bundle }) }} empty="남은 업무가 없습니다." />
           </div>
           <div className="hidden md:block"><Board project={project} /></div>
         </TaskScreen>

@@ -22,6 +22,13 @@
       "when": 1798550234406,
       "tag": "0002_fine_masque",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798551093573,
+      "tag": "0003_nervous_king_cobra",
+      "breakpoints": true
     }
   ]
 }

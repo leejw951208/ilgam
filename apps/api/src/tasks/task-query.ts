@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { CurrentUser } from '../accounts/sessions.js';
 import { badCursor, decodeCursor, encodeCursor, PAGE_SIZE } from '../common/cursor.js';
 import type { Executor } from '../db/db.js';
-import { projectMembers, projects, projectStatuses, projectTypes, tasks, users } from '../db/schema.js';
+import { bundles, projectMembers, projects, projectStatuses, projectTypes, tasks, users } from '../db/schema.js';
 
 const myMembership = alias(projectMembers, 'my_membership');
 const assigneeMembership = alias(projectMembers, 'assignee_membership');
@@ -18,6 +18,7 @@ function select(db: Executor, user: CurrentUser) {
       project: { id: projects.id, name: projects.name },
       type: { id: projectTypes.id, name: projectTypes.name, kind: projectTypes.kind },
       status: { id: projectStatuses.id, name: projectStatuses.name, kind: projectStatuses.kind },
+      bundleName: bundles.name,
       assigneeName: users.name,
       assigneeRole: assigneeMembership.role,
       deleterName: deleter.name,
@@ -27,6 +28,7 @@ function select(db: Executor, user: CurrentUser) {
     .innerJoin(projects, eq(projects.id, tasks.projectId))
     .innerJoin(projectTypes, eq(projectTypes.id, tasks.typeId))
     .innerJoin(projectStatuses, eq(projectStatuses.id, tasks.statusId))
+    .leftJoin(bundles, eq(bundles.id, tasks.bundleId))
     .leftJoin(users, eq(users.id, tasks.assigneeId))
     .leftJoin(assigneeMembership, and(eq(assigneeMembership.projectId, tasks.projectId), eq(assigneeMembership.userId, tasks.assigneeId)))
     .leftJoin(deleter, eq(deleter.id, tasks.deletedBy))
@@ -38,13 +40,14 @@ type Row = Awaited<ReturnType<typeof select>>[number];
 
 const visible = (user: CurrentUser) => (user.isAdmin ? undefined : or(isNotNull(myMembership.role), eq(projects.isPublic, true)));
 
-const toTask = (user: CurrentUser, { task, project, type, status, assigneeName, assigneeRole, deleterName, myRole }: Row): Task => ({
+const toTask = (user: CurrentUser, { task, project, type, status, bundleName, assigneeName, assigneeRole, deleterName, myRole }: Row): Task => ({
   id: task.id,
   title: task.title,
   description: task.description,
   project,
   type,
   status,
+  bundle: task.bundleId ? { id: task.bundleId, name: bundleName! } : null,
   assignee: task.assigneeId ? { id: task.assigneeId, name: assigneeName!, isProjectMember: assigneeRole !== null } : null,
   dueDate: task.dueDate,
   startedAt: task.startedAt?.toISOString() ?? null,
@@ -90,7 +93,7 @@ function afterTime(column: typeof tasks.completedAt | typeof tasks.deletedAt, cu
 export async function listTasks(
   db: Executor,
   user: CurrentUser,
-  query: { projectId?: string; assignee?: 'me'; done: boolean; deleted?: boolean; cursor?: string },
+  query: { projectId?: string; assignee?: 'me'; bundleId?: string; done: boolean; deleted?: boolean; cursor?: string },
 ): Promise<Page<Task>> {
   const { done, deleted = false, cursor } = query;
   // 휴지통은 최근에 지운 순, 완료 목록은 최근에 끝낸 순이다.
@@ -100,6 +103,7 @@ export async function listTasks(
       visible(user),
       query.projectId ? eq(tasks.projectId, query.projectId) : undefined,
       query.assignee ? eq(tasks.assigneeId, user.id) : undefined,
+      query.bundleId === 'none' ? isNull(tasks.bundleId) : query.bundleId ? eq(tasks.bundleId, query.bundleId) : undefined,
       deleted ? isNotNull(tasks.deletedAt) : isNull(tasks.deletedAt),
       deleted ? undefined : done ? isNotNull(tasks.completedAt) : isNull(tasks.completedAt),
       cursor ? (recent ? afterTime(recent, cursor) : afterOpen(cursor)) : undefined,

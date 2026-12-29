@@ -1,18 +1,20 @@
 'use client';
 
-import type { ProjectDetail, StatusKind, Task } from '@ilgam/contract';
+import type { Bundle, ProjectDetail, StatusKind, Task } from '@ilgam/contract';
 import Link from 'next/link';
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type PointerEvent as ReactPointerEvent, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { daysLeft, formatDate, seoulDate } from '@/lib/dates';
 import { isComposingEnter } from '@/lib/ime';
 import { ro } from '@/lib/korean';
-import { useCreateTask, useMe, useMoveTask, useTasks } from '@/lib/queries';
+import { api } from '@/lib/api';
+import { useBundles, useCreateTask, useMe, useMoveTask, useSave, useTasks } from '@/lib/queries';
 import { useToday } from '@/lib/use-today';
 import { Avatar, Icon, StatusMark, TypeLabel, TypeMark } from './marks';
 import { Popover } from './popover';
 import { useToast } from './toast';
-import { ErrorText, MoreButton } from './ui';
+import { ErrorText, Field, MoreButton } from './ui';
 
 const HEAD: Record<StatusKind, string> = { todo: 'bg-todo', in_progress: 'bg-now text-[#2c2503]', custom: 'bg-step text-white', done: 'bg-done text-white' };
 const LANE: Record<StatusKind, string> = { todo: 'bg-[#f7f7f6]', in_progress: 'bg-[#fcf7e4]', custom: 'bg-[#ebebe7]', done: 'bg-[#dcdcd6]' };
@@ -38,7 +40,18 @@ export function Board({ project }: { project: ProjectDetail }) {
   const { data: me } = useMe();
   const today = useToday();
   const toast = useToast();
-  const opened = useSearchParams().get('task');
+  const params = useSearchParams();
+  const opened = params.get('task');
+  // 묶음은 왼쪽 메뉴에서 고르고 주소의 ?bundle=에 둔다. none은 묶음 없음이다.
+  const bundleKey = params.get('bundle');
+  const router = useRouter();
+  const path = usePathname();
+  const { data: bundles } = useBundles(project.id);
+  const bundle = bundles?.items.find((b) => b.id === bundleKey);
+  const bundleName = bundleKey === 'none' ? '묶음 없음' : bundle?.name;
+  // 삭제된 묶음을 가리키는 주소로 들어오면 전체 업무로 돌린다.
+  const missing = !!bundleKey && bundleKey !== 'none' && !!bundles && !bundle;
+  useEffect(() => { if (missing) router.replace(path, { scroll: false }); }, [missing, router, path]);
   const open = useTasks({ projectId: project.id }, false);
   const done = useTasks({ projectId: project.id }, true);
   const move = useMoveTask();
@@ -63,9 +76,12 @@ export function Board({ project }: { project: ProjectDetail }) {
   const all = useMemo(() => [...(open.data ?? []), ...(done.data ?? [])], [open.data, done.data]);
   const byType = (task: Task) => !types.length || types.includes(task.type.id);
   const byWho = (task: Task) => who === undefined || (task.assignee?.id ?? null) === who;
-  const shown = all.filter((task) => byType(task) && byWho(task));
-  const active = who !== undefined || types.length > 0;
-  const clear = () => { setWho(undefined); setTypes([]); };
+  const byBundle = (task: Task) => !bundleKey || (task.bundle?.id ?? 'none') === bundleKey;
+  const inBundle = useMemo(() => all.filter(byBundle), [all, bundleKey]);
+  const shown = inBundle.filter((task) => byType(task) && byWho(task));
+  const active = !!bundleKey || who !== undefined || types.length > 0;
+  const leaveBundle = () => router.push(path, { scroll: false });
+  const clear = () => { setWho(undefined); setTypes([]); if (bundleKey) leaveBundle(); };
   // 고른 순서가 아니라 프로젝트에 정해진 순서로 둔다.
   const toggleType = (id: string) => setTypes(project.types.filter((t) => (t.id === id) !== types.includes(t.id)).map((t) => t.id));
   const whoName = who === null ? NOBODY : project.members.find((m) => m.id === who)?.name;
@@ -89,16 +105,18 @@ export function Board({ project }: { project: ProjectDetail }) {
     <div ref={root} className="-mx-7 flex h-dvh flex-col">
       <header className="flex shrink-0 items-center justify-between gap-6 px-7 pt-[18px] pb-3">
         <div className="flex min-w-0 items-baseline gap-3">
-          <h1 className="title truncate">{project.name}</h1>
+          <h1 className="title truncate">{bundleName ? <><span className="font-medium text-muted">{project.name}</span><Icon name="right" className="mx-1.5 inline size-4 text-edge" />{bundleName}</> : project.name}</h1>
+          {bundle && project.canEdit && <BundleEditor key={bundle.id} projectId={project.id} bundle={bundle} onDeleted={leaveBundle} />}
           <Link href={`/projects/${project.id}/settings`} className="shrink-0 text-[13px] text-muted underline underline-offset-4 hover:text-ink">{project.canManage ? '프로젝트 설정' : '멤버와 이력'}</Link>
         </div>
-        <Kinds project={project} tasks={all} counted={all.filter(byWho)} chosen={types} toggle={toggleType} clear={() => setTypes([])} direct={width < 720 ? 2 : width < 1460 ? 4 : 6} />
+        <Kinds project={project} tasks={all} counted={inBundle.filter(byWho)} chosen={types} toggle={toggleType} clear={() => setTypes([])} direct={width < 720 ? 2 : width < 1460 ? 4 : 6} />
       </header>
-      <People project={project} meId={me?.id} tasks={all.filter(byType)} who={who} choose={(next) => setWho(next === who ? undefined : next)} room={width - 56} />
+      <People project={project} meId={me?.id} tasks={inBundle.filter(byType)} who={who} choose={(next) => setWho(next === who ? undefined : next)} room={width - 56} />
       <div className="flex h-11 shrink-0 items-center gap-1.5 overflow-hidden px-7 whitespace-nowrap text-muted">
         {active ? (
           <>
             <span className="mr-1.5 font-semibold text-ink">업무 {shown.length}개</span>
+            {bundleName && <Chip label={bundleName} remove={leaveBundle} />}
             {who !== undefined && <Chip label={whoName ?? ''} remove={() => setWho(undefined)} />}
             {project.types.filter((t) => types.includes(t.id)).map((t) => <Chip key={t.id} label={t.name} mark={<TypeMark name={t.name} />} remove={() => toggleType(t.id)} />)}
             <button type="button" className="h-7 rounded-[5px] px-2 font-semibold text-ink underline underline-offset-[3px] hover:bg-mist" onClick={clear}>모두 지우기</button>
@@ -120,10 +138,10 @@ export function Board({ project }: { project: ProjectDetail }) {
                 {status.name}<span className="font-semibold">{list.length}{status.kind === 'done' && done.hasNextPage ? '+' : ''}</span>
               </h2>
               <ul className={`flex flex-1 flex-col gap-[7px] overflow-y-auto px-3 pt-3 pb-6 ${first}`}>
-                {status.kind === 'todo' && project.canEdit && <QuickCard project={project} who={who} whoName={whoName} typeId={types[0]} active={active} />}
+                {status.kind === 'todo' && project.canEdit && <QuickCard project={project} who={who} whoName={whoName} typeId={types[0]} bundle={bundle} active={active} />}
                 {list.map((task) => (
                   <Card
-                    key={task.id} task={task} project={project} today={today} open={opened === task.id} busy={move.isPending && move.variables.id === task.id}
+                    key={task.id} task={task} project={project} today={today} showBundle={!bundleKey} open={opened === task.id} busy={move.isPending && move.variables.id === task.id}
                     moveTo={moveTo} onDrag={(id) => { dragging.current = id; }} onDragEnd={() => { dragging.current = null; setOver(null); }}
                   />
                 ))}
@@ -151,6 +169,62 @@ const Chip = ({ label, mark, remove }: { label: string; mark?: React.ReactNode; 
     {mark}{label}<Icon name="close" className="size-3" />
   </button>
 );
+
+/** 묶음의 이름과 설명을 고치거나 묶음을 삭제한다. */
+function BundleEditor({ projectId, bundle, onDeleted }: { projectId: string; bundle: Bundle; onDeleted: () => void }) {
+  const [name, setName] = useState(bundle.name);
+  const [description, setDescription] = useState(bundle.description);
+  const url = `/projects/${projectId}/bundles/${bundle.id}`;
+  const save = useSave((body: { name: string; description: string }) => api<Bundle>(url, 'PATCH', body), 'tasks');
+  const client = useQueryClient();
+  const toast = useToast();
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState<unknown>();
+  // 묶음이 사라지면 이 메뉴도 함께 사라지므로, 알림과 화면 이동을 먼저 하고 목록을 새로 읽는다.
+  const remove = async () => {
+    setRemoving(true);
+    try {
+      await api<void>(url, 'DELETE');
+      toast('묶음을 삭제했습니다');
+      onDeleted();
+      void client.invalidateQueries({ queryKey: ['tasks'] });
+      void client.invalidateQueries({ queryKey: ['activities'] });
+    } catch (error) {
+      setRemoveError(error);
+      setRemoving(false);
+    }
+  };
+  return (
+    <Popover
+      label={`${bundle.name} 묶음 고치기`} menuClass="w-80 p-3.5" className="shrink-0 self-center"
+      buttonClass="grid size-[30px] place-items-center rounded-[5px] text-muted hover:bg-mist hover:text-ink"
+      button={<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden className="size-[18px]"><circle cx="3" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="13" cy="8" r="1.4" /></svg>}
+    >
+      {(close) => (
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(e) => { e.preventDefault(); save.mutate({ name, description }, { onSuccess: () => { close(); toast('묶음을 고쳤습니다'); } }); }}
+        >
+          <Field label="묶음 이름" value={name} maxLength={50} onChange={(e) => setName(e.target.value)} />
+          <div>
+            <label htmlFor="bundle-description" className="mb-1 block text-sm font-medium">설명</label>
+            <textarea id="bundle-description" className="field" rows={3} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} />
+          </div>
+          <ErrorText error={save.error ?? removeError} />
+          <div className="flex items-center justify-between">
+            <button className="btn btn-main" disabled={save.isPending || !name.trim()}>저장</button>
+            <button
+              type="button" className="btn-text" disabled={removing}
+              onClick={() => { if (confirm(`‘${bundle.name}’ 묶음을 삭제할까요? 속한 업무는 남고 묶음 없음이 됩니다.`)) void remove(); }}
+            >
+              묶음 삭제
+            </button>
+          </div>
+        </form>
+      )}
+    </Popover>
+  );
+}
 
 interface KindsProps {
   project: ProjectDetail; tasks: Task[]; counted: Task[]; chosen: string[]; toggle: (id: string) => void; clear: () => void; direct: number;
@@ -267,10 +341,10 @@ function People({ project, meId, tasks, who, choose, room }: PeopleProps) {
   );
 }
 
-interface QuickProps { project: ProjectDetail; who: Who; whoName?: string; typeId?: string; active: boolean }
+interface QuickProps { project: ProjectDetail; who: Who; whoName?: string; typeId?: string; bundle?: Bundle; active: boolean }
 
-/** 제목만 적어 할 일 칸에 등록한다. 고른 담당자와 유형을 이어받는다. */
-function QuickCard({ project, who, whoName, typeId, active }: QuickProps) {
+/** 제목만 적어 할 일 칸에 등록한다. 고른 묶음, 담당자, 유형을 이어받는다. */
+function QuickCard({ project, who, whoName, typeId, bundle, active }: QuickProps) {
   const { data: me } = useMe();
   const create = useCreateTask();
   const [title, setTitle] = useState('');
@@ -282,7 +356,7 @@ function QuickCard({ project, who, whoName, typeId, active }: QuickProps) {
     if (sending.current || !title.trim()) return;
     sending.current = true;
     try {
-      await create.mutateAsync({ title, projectId: project.id, ...(typeId && { typeId }), ...(who !== undefined && { assigneeId: who }) });
+      await create.mutateAsync({ title, projectId: project.id, ...(typeId && { typeId }), ...(bundle && { bundleId: bundle.id }), ...(who !== undefined && { assigneeId: who }) });
       // 응답을 기다리는 동안 다음 업무를 적기 시작했으면 지우지 않는다.
       setTitle((current) => (current === title ? '' : current));
     } catch {
@@ -301,18 +375,18 @@ function QuickCard({ project, who, whoName, typeId, active }: QuickProps) {
           onKeyDown={(e) => { if (isComposingEnter({ key: e.key, keyCode: e.keyCode, isComposing: e.nativeEvent.isComposing })) e.preventDefault(); }}
         />
       </form>
-      {active && <p className="px-0.5 pt-[5px] text-[13px] text-muted">{ro([whoName ?? (mine ? me!.name : NOBODY), type?.name].filter(Boolean).join(', '))} 등록됩니다</p>}
+      {active && <p className="px-0.5 pt-[5px] text-[13px] text-muted">{ro([bundle?.name, whoName ?? (mine ? me!.name : NOBODY), type?.name].filter(Boolean).join(', '))} 등록됩니다</p>}
       <ErrorText error={create.error} />
     </li>
   );
 }
 
 interface CardProps {
-  task: Task; project: ProjectDetail; today: string; open: boolean; busy: boolean;
+  task: Task; project: ProjectDetail; today: string; showBundle: boolean; open: boolean; busy: boolean;
   moveTo: (task: Task, statusId: string) => void; onDrag: (id: string) => void; onDragEnd: () => void;
 }
 
-function Card({ task, project, today, open, busy, moveTo, onDrag, onDragEnd }: CardProps) {
+function Card({ task, project, today, showBundle, open, busy, moveTo, onDrag, onDragEnd }: CardProps) {
   const path = usePathname();
   const done = task.completedAt !== null;
   const late = !done && task.dueDate !== null && task.dueDate < today;
@@ -357,7 +431,7 @@ function Card({ task, project, today, open, busy, moveTo, onDrag, onDragEnd }: C
   return (
     <li {...drag} className={`relative shrink-0 rounded border bg-surface px-3 py-[9px] ${open ? 'border-accent shadow-[inset_0_0_0_1px_var(--color-accent)]' : 'border-[#c4c2be] hover:border-accent'} ${busy ? 'opacity-50' : ''}`}>
       <div className="flex items-start justify-between gap-1.5">{title('font-semibold')}{status('right', '-mt-[3px] -mr-[5px]')}</div>
-      <div className="mt-1 flex text-muted"><TypeLabel name={task.type.name} /></div>
+      <div className="mt-1 flex gap-3 text-muted"><TypeLabel name={task.type.name} />{showBundle && task.bundle && <span className="truncate">{task.bundle.name}</span>}</div>
       <div className="mt-[7px] flex items-center justify-between gap-2 whitespace-nowrap text-muted">
         <span className={`flex items-center gap-[5px] ${late ? 'font-bold text-late' : task.dueDate === today ? 'font-bold text-ink' : ''}`}>{late && <Icon name="flag" />}{due}</span>
         <span className="flex min-w-0 items-center gap-1.5">
