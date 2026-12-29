@@ -13,12 +13,12 @@ import { useBundles, useCreateTask, useMe, useMoveTask, useSave, useTasks } from
 import { useToday } from '@/lib/use-today';
 import { Avatar, Icon, StatusMark, TypeLabel, TypeMark } from './marks';
 import { Popover } from './popover';
+import { ProjectTools } from './project-tools';
 import { useToast } from './toast';
 import { ErrorText, Field, MoreButton } from './ui';
 
 const HEAD: Record<StatusKind, string> = { todo: 'bg-todo', in_progress: 'bg-now text-[#2c2503]', custom: 'bg-step text-white', done: 'bg-done text-white' };
 const LANE: Record<StatusKind, string> = { todo: 'bg-[#f7f7f6]', in_progress: 'bg-[#fcf7e4]', custom: 'bg-[#ebebe7]', done: 'bg-[#dcdcd6]' };
-const DEPTH: Record<StatusKind, number> = { todo: 0, in_progress: 1, custom: 2, done: 3 };
 const MENU_ITEM = 'flex min-h-[34px] w-full items-center gap-[9px] rounded px-2.5 text-left font-medium whitespace-nowrap hover:bg-now-soft';
 const NOBODY = '담당자 없음';
 
@@ -59,6 +59,8 @@ export function Board({ project }: { project: ProjectDetail }) {
   const [types, setTypes] = useState<string[]>([]);
   // 끄는 중인 업무. 놓는 순간 바로 읽어야 해서 화면 상태와 따로 둔다.
   const dragging = useRef<string | null>(null);
+  // 끄는 카드를 흐리게 보이려고 화면에도 둔다.
+  const [lifted, setLifted] = useState<string | null>(null);
   // 카드를 놓을 자리. beforeId는 그 앞에 놓을 카드이고, null이면 칸 맨 아래다.
   const [drop, setDrop] = useState<{ statusId: string; beforeId: string | null } | null>(null);
   const [root, width] = useWidth();
@@ -106,6 +108,7 @@ export function Board({ project }: { project: ProjectDetail }) {
     const task = all.find((t) => t.id === dragging.current);
     const beforeId = drop?.statusId === status.id ? drop.beforeId : null;
     dragging.current = null;
+    setLifted(null);
     setDrop(null);
     if (!task) return;
     if (status.kind === 'done') return moveTo(task, status.id);
@@ -128,10 +131,10 @@ export function Board({ project }: { project: ProjectDetail }) {
   return (
     <div ref={root} className="-mx-7 flex h-dvh flex-col">
       <header className="flex shrink-0 items-center justify-between gap-6 px-7 pt-[18px] pb-3">
-        <div className="flex min-w-0 items-baseline gap-3">
+        <div className="flex min-w-0 items-baseline gap-2">
           <h1 className="title truncate">{bundleName ? <><span className="font-medium text-muted">{project.name}</span><Icon name="right" className="mx-1.5 inline size-4 text-edge" />{bundleName}</> : project.name}</h1>
           {bundle && project.canEdit && <BundleEditor key={bundle.id} projectId={project.id} bundle={bundle} onDeleted={leaveBundle} />}
-          <Link href={`/projects/${project.id}/settings`} className="shrink-0 text-[13px] text-muted underline underline-offset-4 hover:text-ink">{project.canManage ? '프로젝트 설정' : '멤버와 이력'}</Link>
+          <div className="self-center"><ProjectTools project={project} /></div>
         </div>
         <Kinds project={project} tasks={all} counted={inBundle.filter(byWho)} chosen={types} toggle={toggleType} clear={() => setTypes([])} direct={width < 720 ? 2 : width < 1460 ? 4 : 6} />
       </header>
@@ -152,26 +155,31 @@ export function Board({ project }: { project: ProjectDetail }) {
         {project.statuses.map((status, index) => {
           const list = laneOf(status);
           const target = drop?.statusId === status.id && status.kind !== 'done' ? drop : null;
-          const rest = list.filter((task) => task.id !== dragging.current);
+          // 놓일 자리를 카드 한 장만 한 빈칸으로 보인다.
+          const slot = <li key="slot" aria-hidden className="grid h-[72px] shrink-0 place-items-center rounded border-2 border-dashed border-accent bg-now-soft text-[13px] font-semibold text-ink">여기에 놓기</li>;
           const first = index === 0 ? 'pl-7' : '';
           return (
             <section
               key={status.id} aria-label={status.name}
               onDragOver={(e) => onDragOver(e, status)} onDrop={(e) => { e.preventDefault(); onDrop(status); }}
-              className={`flex min-h-0 min-w-0 flex-col ${LANE[status.kind]} ${drop?.statusId === status.id ? 'shadow-[inset_0_0_0_2px_var(--color-accent)]' : ''}`}
+              className={`flex min-h-0 min-w-0 flex-col ${LANE[status.kind]} ${drop?.statusId === status.id ? 'shadow-[inset_0_0_0_3px_var(--color-accent)]' : ''}`}
             >
               <h2 className={`flex h-10 shrink-0 items-center justify-between px-4 text-[15px] font-bold tracking-[-0.015em] ${first} ${HEAD[status.kind]}`}>
                 {status.name}<span className="font-semibold">{list.length}{status.kind === 'done' && done.hasNextPage ? '+' : ''}</span>
               </h2>
               <ul className={`flex flex-1 flex-col gap-[7px] overflow-y-auto px-3 pt-3 pb-6 ${first}`}>
                 {status.kind === 'todo' && project.canEdit && <QuickCard project={project} who={who} whoName={whoName} typeId={types[0]} bundle={bundle} active={active} />}
-                {list.map((task) => (
+                {list.flatMap((task) => [
+                  target?.beforeId === task.id ? slot : null,
                   <Card
-                    key={task.id} task={task} project={project} today={today} showBundle={!bundleKey} open={opened === task.id} busy={move.isPending && move.variables.id === task.id}
-                    mark={!target ? null : target.beforeId === task.id ? 'before' : target.beforeId === null && rest.at(-1)?.id === task.id ? 'after' : null}
-                    moveTo={moveTo} onDrag={(id) => { dragging.current = id; }} onDragEnd={() => { dragging.current = null; setDrop(null); }}
-                  />
-                ))}
+                    key={task.id} task={task} project={project} today={today} showBundle={!bundleKey} open={opened === task.id}
+                    busy={lifted === task.id || (move.isPending && move.variables.id === task.id)} moveTo={moveTo}
+                    // 끌기 시작한 순간에 모양을 바꾸면 끌기가 취소되는 브라우저가 있어 한 박자 늦춘다.
+                    onDrag={(id) => { dragging.current = id; setTimeout(() => setLifted(id)); }}
+                    onDragEnd={() => { dragging.current = null; setLifted(null); setDrop(null); }}
+                  />,
+                ])}
+                {target?.beforeId === null && slot}
                 {status.kind === 'done' && <li><MoreButton query={done} /></li>}
                 {!list.length && status.kind !== 'todo' && shown.length > 0 && <li className="px-0.5 py-2 text-muted">이 상태인 업무가 없습니다.</li>}
               </ul>
@@ -315,7 +323,9 @@ function People({ project, meId, tasks, who, choose, room }: PeopleProps) {
   const chosen = ranked.find((m) => m.id === who);
   if (chosen && !visible.includes(chosen)) visible[visible.length - 1] = chosen;
   const person = (id: Who, name: string) => {
-    const list = (id === undefined ? tasks : of(id)).toSorted((a, b) => DEPTH[b.status.kind] - DEPTH[a.status.kind]);
+    // 완료에 가까운 상태의 업무부터 놓는다.
+    const depth = (task: Task) => project.statuses.findIndex((s) => s.id === task.status.id);
+    const list = (id === undefined ? tasks : of(id)).toSorted((a, b) => depth(b) - depth(a));
     const counts = project.statuses.map((s) => ({ ...s, n: list.filter((task) => task.status.id === s.id).length }));
     const pressed = who === id;
     return (
@@ -410,13 +420,10 @@ function QuickCard({ project, who, whoName, typeId, bundle, active }: QuickProps
 
 interface CardProps {
   task: Task; project: ProjectDetail; today: string; showBundle: boolean; open: boolean; busy: boolean;
-  /** 끌어 온 카드가 이 카드의 앞이나 뒤에 놓일 때 그 자리에 선을 긋는다. */
-  mark: 'before' | 'after' | null;
   moveTo: (task: Task, statusId: string) => void; onDrag: (id: string) => void; onDragEnd: () => void;
 }
 
-function Card({ task, project, today, showBundle, open, busy, mark, moveTo, onDrag, onDragEnd }: CardProps) {
-  const line = mark === 'before' ? 'before:absolute before:inset-x-0 before:-top-[5px] before:h-[3px] before:rounded before:bg-accent' : mark === 'after' ? 'before:absolute before:inset-x-0 before:-bottom-[5px] before:h-[3px] before:rounded before:bg-accent' : '';
+function Card({ task, project, today, showBundle, open, busy, moveTo, onDrag, onDragEnd }: CardProps) {
   const path = usePathname();
   const done = task.completedAt !== null;
   const late = !done && task.dueDate !== null && task.dueDate < today;
@@ -459,7 +466,7 @@ function Card({ task, project, today, showBundle, open, busy, mark, moveTo, onDr
     );
   }
   return (
-    <li {...drag} className={`relative shrink-0 rounded border bg-surface px-3 py-[9px] ${line} ${open ? 'border-accent shadow-[inset_0_0_0_1px_var(--color-accent)]' : 'border-[#c4c2be] hover:border-accent'} ${busy ? 'opacity-50' : ''}`}>
+    <li {...drag} className={`relative shrink-0 rounded border bg-surface px-3 py-[9px] ${open ? 'border-accent shadow-[inset_0_0_0_1px_var(--color-accent)]' : 'border-[#c4c2be] hover:border-accent'} ${busy ? 'opacity-40' : ''}`}>
       <div className="flex items-start justify-between gap-1.5">{title('font-semibold')}{status('right', '-mt-[3px] -mr-[5px]')}</div>
       <div className="mt-1 flex gap-3 text-muted"><TypeLabel name={task.type.name} />{showBundle && task.bundle && <span className="truncate">{task.bundle.name}</span>}</div>
       <div className="mt-[7px] flex items-center justify-between gap-2 whitespace-nowrap text-muted">

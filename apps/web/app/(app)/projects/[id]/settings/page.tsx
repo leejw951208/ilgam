@@ -4,7 +4,6 @@ import type { ProjectDetail, ProjectMember, Role, UpdateProjectBody } from '@ilg
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
-import { ActivityList } from '@/components/activity-list';
 import { Icon, StatusMark, TypeMark } from '@/components/marks';
 import { useToast } from '@/components/toast';
 import { ErrorText, Field, Loadable, MoreButton } from '@/components/ui';
@@ -22,17 +21,13 @@ export default function ProjectSettingsPage() {
         <>
           <div>
             <Link href={`/projects/${id}`} className="text-sm text-muted underline underline-offset-4">{project.name}</Link>
-            <h1 className="title mt-1">{project.canManage ? '프로젝트 설정' : '멤버와 이력'}</h1>
+            <h1 className="title mt-1">{project.canManage ? '프로젝트 설정' : '멤버'}</h1>
           </div>
           {project.canManage && <InfoForm project={project} />}
           <Members project={project} />
           {project.canManage && <Options project={project} which="statuses" />}
           {project.canManage && <Options project={project} which="types" />}
           {project.canManage && <Trash projectId={id} />}
-          <section>
-            <h2 className="heading mb-1.5">설정 이력</h2>
-            <ActivityList path={`/projects/${id}/activities`} />
-          </section>
         </>
       )}
     </Loadable>
@@ -98,7 +93,8 @@ function RenameInput({ value, label, save }: { value: string; label: string; sav
 function Options({ project, which }: { project: ProjectDetail; which: 'statuses' | 'types' }) {
   const word = which === 'statuses' ? '상태' : '유형';
   const items = project[which];
-  const custom = items.filter((item) => item.kind === 'custom');
+  // 순서를 바꿀 수 있는 상태: 맨 앞의 할 일과 맨 뒤의 완료를 뺀 나머지
+  const movable = which === 'statuses' ? items.filter((item) => item.kind !== 'todo' && item.kind !== 'done') : [];
   const base = `/projects/${project.id}/${which}`;
   const add = useSave((name: string) => api(base, 'POST', { name }), 'projects', 'tasks');
   const rename = useSave(({ id, name }: { id: string; name: string }) => api(`${base}/${id}`, 'PATCH', { name }), 'projects', 'tasks');
@@ -110,7 +106,7 @@ function Options({ project, which }: { project: ProjectDetail; which: 'statuses'
   const [moveTo, setMoveTo] = useState('');
   const busy = add.isPending || rename.isPending || order.isPending || remove.isPending;
   const shift = (id: string, by: number) => {
-    const ids = custom.map((item) => item.id);
+    const ids = movable.map((item) => item.id);
     const from = ids.indexOf(id);
     const to = from + by;
     if (to < 0 || to >= ids.length) return;
@@ -127,7 +123,7 @@ function Options({ project, which }: { project: ProjectDetail; which: 'statuses'
       <h2 className="heading mb-1.5">{word}</h2>
       <ul className="panel divide-y divide-line">
         {items.map((item) => {
-          const at = custom.indexOf(item);
+          const at = movable.indexOf(item);
           const others = items.filter((other) => other.id !== item.id);
           return (
             <li key={item.id} className="px-3 py-1.5">
@@ -136,10 +132,10 @@ function Options({ project, which }: { project: ProjectDetail; which: 'statuses'
                 {item.kind === 'custom'
                   ? <RenameInput key={item.name} value={item.name} label={`${item.name} 이름`} save={(next) => rename.mutate({ id: item.id, name: next })} />
                   : <><span className="px-2 font-medium">{item.name}</span><span className="flex-1 text-[13px] text-muted">기본</span></>}
-                {item.kind === 'custom' && which === 'statuses' && (
+                {at >= 0 && (
                   <>
                     <button type="button" className={small} aria-label={`${item.name} 앞으로`} disabled={busy || at === 0} onClick={() => shift(item.id, -1)}><Icon name="down" className="size-4 rotate-180" /></button>
-                    <button type="button" className={small} aria-label={`${item.name} 뒤로`} disabled={busy || at === custom.length - 1} onClick={() => shift(item.id, 1)}><Icon name="down" /></button>
+                    <button type="button" className={small} aria-label={`${item.name} 뒤로`} disabled={busy || at === movable.length - 1} onClick={() => shift(item.id, 1)}><Icon name="down" /></button>
                   </>
                 )}
                 {item.kind === 'custom' && (
@@ -160,7 +156,7 @@ function Options({ project, which }: { project: ProjectDetail; which: 'statuses'
           );
         })}
       </ul>
-      {which === 'statuses' && <p className="mt-1.5 text-[13px] text-muted">할 일과 진행 중은 앞에, 완료는 맨 뒤에 고정됩니다.</p>}
+      {which === 'statuses' && <p className="mt-1.5 text-[13px] text-muted">할 일은 맨 앞에, 완료는 맨 뒤에 고정됩니다. 나머지는 화살표로 순서를 바꿉니다.</p>}
       <form onSubmit={submit} className="mt-2 flex gap-2">
         <input className="field" aria-label={`새 ${word} 이름`} placeholder={`새 ${word} 이름`} maxLength={20} value={name} onChange={(e) => setName(e.target.value)} />
         <button className="btn shrink-0" disabled={busy || !name.trim()}>추가</button>

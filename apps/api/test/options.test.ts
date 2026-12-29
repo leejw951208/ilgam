@@ -34,13 +34,20 @@ describe('상태 설정', () => {
     await manager.client.post(url('statuses'), { name: ' ' }).expect(400);
     expect(await lastLog(url('activities'))).toMatchObject({ action: 'status.created', changes: [{ field: 'name', from: null, to: '검토' }] });
   });
-  it('추가한 상태끼리 순서를 바꾼다', async () => {
+  it('할 일과 완료 사이에서 진행 중과 추가한 상태의 순서를 바꾼다', async () => {
     const hold = await add('statuses', '보류');
-    const review = (await detail()).statuses.find((s) => s.name === '검토')!;
-    await manager.client.put(url('statuses/order'), { ids: [hold.id, review.id] }).expect(204);
-    expect(await names('statuses')).toEqual(['할 일', '진행 중', '보류', '검토', '완료']);
-    expect((await manager.client.put(url('statuses/order'), { ids: [hold.id] }).expect(400)).body.fields).toHaveProperty('ids');
-    await member.client.put(url('statuses/order'), { ids: [review.id, hold.id] }).expect(403);
+    const { statuses } = await detail();
+    const review = statuses.find((s) => s.name === '검토')!;
+    const doing = statuses.find((s) => s.kind === 'in_progress')!;
+    await manager.client.put(url('statuses/order'), { ids: [hold.id, doing.id, review.id] }).expect(204);
+    expect(await names('statuses')).toEqual(['할 일', '보류', '진행 중', '검토', '완료']);
+    // 일부만 보내거나 할 일·완료를 넣으면 받지 않는다.
+    expect((await manager.client.put(url('statuses/order'), { ids: [hold.id, review.id] }).expect(400)).body.fields).toHaveProperty('ids');
+    await manager.client.put(url('statuses/order'), { ids: [statuses[0]!.id, hold.id, doing.id, review.id] }).expect(400);
+    await member.client.put(url('statuses/order'), { ids: [review.id, doing.id, hold.id] }).expect(403);
+    expect((await add('statuses', '임시')).name).toBe('임시');
+    expect(await names('statuses')).toEqual(['할 일', '보류', '진행 중', '검토', '임시', '완료']);
+    await manager.client.delete(url(`statuses/${(await detail()).statuses.find((s) => s.name === '임시')!.id}`)).expect(204);
   });
   it('추가한 상태만 이름을 바꾼다', async () => {
     const { statuses } = await detail();
@@ -48,7 +55,7 @@ describe('상태 설정', () => {
     await manager.client.patch(url(`statuses/${hold.id}`), { name: '대기' }).expect(200);
     expect((await manager.client.patch(url(`statuses/${hold.id}`), { name: '검토' }).expect(400)).body.fields).toHaveProperty('name');
     await manager.client.patch(url(`statuses/${statuses[0]!.id}`), { name: '해야 할 일' }).expect(400);
-    expect(await names('statuses')).toEqual(['할 일', '진행 중', '대기', '검토', '완료']);
+    expect(await names('statuses')).toEqual(['할 일', '대기', '진행 중', '검토', '완료']);
     expect(await lastLog(url('activities'))).toMatchObject({ action: 'status.renamed', changes: [{ field: 'name', from: '보류', to: '대기' }] });
   });
   it('업무가 남은 상태는 옮길 상태를 골라야 제거하고, 완료로 옮기면 완료일이 생긴다', async () => {
