@@ -1,6 +1,5 @@
 export interface Config {
-  /** 없으면 PGHOST, PGUSER, PGPASSWORD 같은 표준 환경 변수로 연결한다. */
-  databaseUrl: string | undefined;
+  databaseUrl: string;
   appUrl: URL;
   adminId: string | undefined;
   adminPassword: string | undefined;
@@ -10,7 +9,7 @@ export interface Config {
 export const CONFIG = Symbol('CONFIG');
 
 const devDefaults: Record<string, string> = {
-  DATABASE_URL: 'postgres://ilgam:ilgam@localhost:5433/ilgam',
+  DATABASE_URL: 'postgres://ilgam:ilgam@localhost:5433/ilgam_dev',
   APP_URL: 'http://localhost:3000',
   ADMIN_ID: 'admin',
   ADMIN_PASSWORD: 'admin-password',
@@ -24,7 +23,7 @@ export function loadConfig(env = process.env): Config {
     return value;
   };
   return {
-    databaseUrl: env.PGHOST ? env.DATABASE_URL : need('DATABASE_URL'),
+    databaseUrl: need('DATABASE_URL'),
     appUrl: new URL(need('APP_URL')),
     adminId: get('ADMIN_ID'),
     adminPassword: get('ADMIN_PASSWORD'),

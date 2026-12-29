@@ -29,7 +29,7 @@ DB 접근은 Drizzle을 쓴다(설계안). 스키마를 TypeScript로 쓰고 마
 apps/web            Next.js. 화면만 담당. DB에 접근하지 않음
 apps/api            NestJS. 업무 규칙, 권한, 이력, DB
 packages/contract   요청 검증 스키마(zod)와 응답 타입. 양쪽이 함께 사용
-compose.yaml        web, api, db
+docker-compose.yml  web, api, db (DB 하나에 실사용·개발·테스트 DB)
 ```
 
 - 외부에 여는 포트는 web의 3000 하나다. api(4000)와 db는 Compose 내부에서만 접근한다.
