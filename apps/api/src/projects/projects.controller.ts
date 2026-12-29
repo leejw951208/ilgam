@@ -1,24 +1,18 @@
 import {
   type Activity, type Change, createProjectBody, type CreateProjectBody, cursorQuery, memberBody, type Page, type ProjectDetail,
-  type ProjectMember, type ProjectSummary, type Role, type Unread, updateProjectBody, type UpdateProjectBody,
+  type ProjectMember, type ProjectSummary, type Role, updateProjectBody, type UpdateProjectBody,
 } from '@ilgam/contract';
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Query } from '@nestjs/common';
-import { and, asc, count, eq, gt, inArray, isNotNull, isNull, max, ne, or } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, or } from 'drizzle-orm';
 import { User } from '../accounts/auth.guard.js';
 import type { CurrentUser } from '../accounts/sessions.js';
-import { listActivities, record } from '../common/activity.js';
+import { listActivities, projectFeed, record } from '../common/activity.js';
 import { forbidden, notFound } from '../common/errors.js';
 import { IdPipe, ZodPipe } from '../common/pipes.js';
 import { DB, type Db, type Executor } from '../db/db.js';
-import { activityLogs, projectMembers, projectReads, projects, projectStatuses, projectTypes, users } from '../db/schema.js';
+import { activityLogs, projectMembers, projects, projectStatuses, projectTypes, users } from '../db/schema.js';
 import { canEdit, canManage, projectAccess } from './access.js';
 import { insertProject } from './insert-project.js';
-
-/** 프로젝트 이력에 보이는 것. 삭제한 업무는 그 업무의 이력을 열 수 없으므로, 삭제·되돌리기·완전 삭제는 여기에도 보인다. */
-const projectLogs = (projectId: string) => and(
-  eq(activityLogs.projectId, projectId),
-  or(isNull(activityLogs.taskId), inArray(activityLogs.action, ['task.deleted', 'task.restored', 'task.purged'])),
-);
 
 const ROLE_NAMES: Record<Role, string> = { manager: '프로젝트 관리자', member: '멤버' };
 
@@ -142,30 +136,7 @@ export class ProjectsController {
     @User() user: CurrentUser, @Param('id', IdPipe) id: string, @Query(new ZodPipe(cursorQuery)) query: { cursor?: string },
   ): Promise<Page<Activity>> {
     await projectAccess(this.db, user, id);
-    return listActivities(this.db, projectLogs(id), query.cursor);
-  }
-
-  /** 마지막으로 확인한 뒤 다른 사람이 바꾼 것의 수. 내가 바꾼 것은 세지 않는다. */
-  @Get(':id/activities/unread')
-  async unread(@User() user: CurrentUser, @Param('id', IdPipe) id: string): Promise<Unread> {
-    await projectAccess(this.db, user, id);
-    const [read] = await this.db.select().from(projectReads).where(and(eq(projectReads.userId, user.id), eq(projectReads.projectId, id)));
-    const [row] = await this.db
-      .select({ n: count() }).from(activityLogs)
-      .where(and(projectLogs(id), gt(activityLogs.id, read?.seenId ?? 0), or(isNull(activityLogs.actorId), ne(activityLogs.actorId, user.id))));
-    return { count: row!.n, seenId: read?.seenId ?? 0 };
-  }
-
-  /** 지금까지의 이력을 확인한 것으로 적어 둔다. */
-  @Post(':id/activities/seen')
-  @HttpCode(204)
-  async seen(@User() user: CurrentUser, @Param('id', IdPipe) id: string): Promise<void> {
-    await projectAccess(this.db, user, id);
-    const [last] = await this.db.select({ id: max(activityLogs.id) }).from(activityLogs).where(projectLogs(id));
-    const seenId = last?.id ?? 0;
-    await this.db
-      .insert(projectReads).values({ userId: user.id, projectId: id, seenId })
-      .onConflictDoUpdate({ target: [projectReads.userId, projectReads.projectId], set: { seenId } });
+    return listActivities(this.db, and(eq(activityLogs.projectId, id), projectFeed), query.cursor);
   }
 
   private requireAdminForManager(user: CurrentUser) {

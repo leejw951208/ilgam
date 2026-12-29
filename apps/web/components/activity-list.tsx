@@ -86,6 +86,7 @@ function Item({ activity, today, fresh }: { activity: Activity; today: string; f
       <time className="text-quiet" dateTime={activity.createdAt}>{formatWhen(activity.createdAt, today)}</time>
       <span className="hidden sm:block">{actor && <Avatar name={actor} />}</span>
       <div className="min-w-0">
+        {activity.project && <p className="text-[13px] text-muted">{activity.project.name}</p>}
         <p>{fresh && <span className="sr-only">새 소식: </span>}{actor ? <><b className="font-semibold">{actor}</b> 님이 </> : '서버 명령으로 '}{known ?? (object ? `${object} 바꿨습니다` : '내용을 고쳤습니다')}</p>
         {one && object ? <OneChange change={one} /> : activity.changes.map((change, i) => <ChangeLine key={i} change={change} />)}
       </div>

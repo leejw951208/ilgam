@@ -43,6 +43,13 @@
       "when": 1798552585122,
       "tag": "0005_secret_screwball",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798553419845,
+      "tag": "0006_perfect_lester",
+      "breakpoints": true
     }
   ]
 }

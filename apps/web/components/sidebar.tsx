@@ -8,7 +8,7 @@ import { api } from '@/lib/api';
 import { isComposingEnter } from '@/lib/ime';
 import { useBundles, useProjects, useSave } from '@/lib/queries';
 import { Avatar, Icon, Logo, Seg } from './marks';
-import { ProjectBell } from './project-tools';
+import { NewsBell } from './project-tools';
 import { ErrorText } from './ui';
 
 const item = (active: boolean) =>
@@ -24,7 +24,7 @@ export function Sidebar({ me }: { me: Me }) {
     <aside className="sticky top-0 z-20 hidden h-dvh flex-col bg-ground pt-[18px] pb-7 pl-3 md:flex">
       <div className="flex h-8 items-center justify-between pr-3">
         <Link href="/" className="flex h-8 items-center px-2.5"><Logo /></Link>
-        {project && <ProjectBell projectId={project.id} align="left" />}
+        <NewsBell align="left" />
       </div>
       <nav aria-label="주 메뉴" className="mt-[18px] flex min-h-0 flex-1 flex-col">
         <Link href="/" aria-current={path === '/' ? 'page' : undefined} className={item(path === '/')}>내 업무</Link>

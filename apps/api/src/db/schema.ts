@@ -1,7 +1,7 @@
 import type { Change, Role, StatusKind, TypeKind } from '@ilgam/contract';
 import { sql } from 'drizzle-orm';
 import {
-  bigint, boolean, date, doublePrecision, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid,
+  bigint, boolean, check, date, doublePrecision, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid,
 } from 'drizzle-orm/pg-core';
 
 const id = () => uuid('id').primaryKey().defaultRandom();
@@ -17,6 +17,8 @@ export const users = pgTable('users', {
   isAdmin: boolean('is_admin').notNull().default(false),
   mustChangePassword: boolean('must_change_password').notNull().default(false),
   lastProjectId: uuid('last_project_id'),
+  // 새 소식을 어디까지 확인했는지. 이 번호 뒤에 생긴 이력이 새 소식이다.
+  seenActivityId: bigint('seen_activity_id', { mode: 'number' }).notNull().default(0),
   deactivatedAt: time('deactivated_at'),
   createdAt: createdAt(),
 });
@@ -63,7 +65,7 @@ export const projectStatuses = pgTable('project_statuses', {
   kind: text('kind').$type<StatusKind>().notNull(),
   name: text('name').notNull(),
   position: integer('position').notNull(),
-}, (t) => [unique().on(t.projectId, t.id)]);
+}, (t) => [unique().on(t.projectId, t.id), unique().on(t.projectId, t.name)]);
 
 export const projectTypes = pgTable('project_types', {
   id: id(),
@@ -71,7 +73,7 @@ export const projectTypes = pgTable('project_types', {
   kind: text('kind').$type<TypeKind>().notNull(),
   name: text('name').notNull(),
   position: integer('position').notNull(),
-}, (t) => [unique().on(t.projectId, t.id)]);
+}, (t) => [unique().on(t.projectId, t.id), unique().on(t.projectId, t.name)]);
 
 export const bundles = pgTable('bundles', {
   id: id(),
@@ -107,17 +109,12 @@ export const tasks = pgTable('tasks', {
   foreignKey({ columns: [t.projectId, t.statusId], foreignColumns: [projectStatuses.projectId, projectStatuses.id] }),
   foreignKey({ columns: [t.projectId, t.typeId], foreignColumns: [projectTypes.projectId, projectTypes.id] }),
   foreignKey({ columns: [t.projectId, t.bundleId], foreignColumns: [bundles.projectId, bundles.id] }),
-  index().on(t.projectId, t.statusId),
+  // 현황판의 한 칸을 놓인 순서대로 읽는다.
+  index().on(t.projectId, t.statusId, t.boardOrder),
   index().on(t.bundleId),
+  check('tasks_deleted_pair', sql`(${t.deletedAt} is null) = (${t.deletedBy} is null)`),
   index().on(t.assigneeId, t.dueDate),
 ]);
-
-// 사용자가 프로젝트 이력을 어디까지 확인했는지. 그 뒤에 생긴 이력이 새 소식이다.
-export const projectReads = pgTable('project_reads', {
-  userId: uuid('user_id').notNull().references(() => users.id),
-  projectId: uuid('project_id').notNull().references(() => projects.id),
-  seenId: bigint('seen_id', { mode: 'number' }).notNull(),
-}, (t) => [primaryKey({ columns: [t.userId, t.projectId] })]);
 
 // 원본이 지워져도 이력은 남아야 하므로 project_id와 task_id에는 외래 키를 걸지 않는다.
 export const activityLogs = pgTable('activity_logs', {
@@ -128,4 +125,9 @@ export const activityLogs = pgTable('activity_logs', {
   action: text('action').notNull(),
   changes: jsonb('changes').$type<Change[]>().notNull(),
   createdAt: createdAt(),
-}, (t) => [index().on(t.taskId, t.id), index().on(t.projectId, t.id)]);
+}, (t) => [
+  index().on(t.taskId, t.id),
+  index().on(t.projectId, t.id),
+  // 프로젝트 이력과 새 소식은 이력의 작은 일부만 본다. 조건은 common/activity.ts의 projectFeed와 같아야 한다.
+  index('activity_logs_feed').on(t.id).where(sql`${t.taskId} is null or ${t.action} in ('task.deleted', 'task.restored', 'task.purged')`),
+]);

@@ -3,17 +3,20 @@ import {
   updateTaskBody, type UpdateTaskBody,
 } from '@ilgam/contract';
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query } from '@nestjs/common';
-import { and, asc, desc, eq, isNotNull, isNull, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, min, ne, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { User } from '../accounts/auth.guard.js';
 import type { CurrentUser } from '../accounts/sessions.js';
 import { listActivities, record } from '../common/activity.js';
 import { forbidden, invalid, notFound } from '../common/errors.js';
 import { IdPipe, ZodPipe } from '../common/pipes.js';
-import { DB, type Db, type Executor } from '../db/db.js';
+import { DB, type Db, type Executor, type Tx } from '../db/db.js';
 import { activityLogs, bundles, projectMembers, projects, projectStatuses, projectTypes, tasks, users } from '../db/schema.js';
-import { canEdit, canManage, projectAccess } from '../projects/access.js';
+import { canEdit, canManage, lockProject, projectAccess } from '../projects/access.js';
 import { findTask, listTasks } from './task-query.js';
+
+/** 현황판에서 이웃한 카드 사이에 두는 자리 값의 간격 */
+export const ORDER_GAP = 1000;
 
 /** 삭제한 사람이 스스로 되돌릴 수 있는 시간 */
 const UNDO_MS = 10 * 60_000;
@@ -24,6 +27,47 @@ export function statusDates(from: StatusKind, to: StatusKind, now: Date): { star
     ...(to === 'todo' ? { startedAt: null } : from === 'todo' ? { startedAt: now } : {}),
     ...(to === 'done' ? { completedAt: now } : from === 'done' ? { completedAt: null } : {}),
   };
+}
+
+const inColumn = (projectId: string, statusId: string) => and(eq(tasks.projectId, projectId), eq(tasks.statusId, statusId), isNull(tasks.deletedAt));
+
+/** 칸 맨 위에 놓을 때의 자리 값. 동시에 놓여 값이 같아지면 나중에 등록한 것이 위로 보인다. */
+export async function topOf(db: Executor, projectId: string, statusId: string): Promise<number> {
+  const [row] = await db.select({ top: min(tasks.boardOrder) }).from(tasks).where(inColumn(projectId, statusId));
+  return row?.top == null ? 0 : row.top - ORDER_GAP;
+}
+
+/** 같은 칸의 beforeId 바로 앞(null이면 맨 아래)에 놓을 때의 자리 값 */
+async function placeBefore(tx: Tx, projectId: string, statusId: string, id: string, beforeId: string | null): Promise<number> {
+  // 같은 칸에 놓는 요청은 한 번에 하나씩 처리한다. 그래야 두 사람이 같은 자리 값을 받지 않는다.
+  await tx.select({ id: projectStatuses.id }).from(projectStatuses).where(eq(projectStatuses.id, statusId)).for('no key update');
+  const others = and(inColumn(projectId, statusId), ne(tasks.id, id));
+  if (beforeId === null) {
+    const [last] = await tx.select({ order: tasks.boardOrder }).from(tasks).where(others).orderBy(desc(tasks.boardOrder), asc(tasks.createdAt), asc(tasks.id)).limit(1);
+    return last ? last.order + ORDER_GAP : 0;
+  }
+  /** beforeId와 그 바로 위 카드 사이의 값. 사이가 다 차서 값을 낼 수 없으면 null */
+  const between = async (): Promise<number | null> => {
+    const [next] = await tx.select({ order: tasks.boardOrder, createdAt: tasks.createdAt, id: tasks.id }).from(tasks).where(and(others, eq(tasks.id, beforeId)));
+    if (!next) throw invalid({ beforeId: '같은 칸에 있는 업무 앞에만 놓을 수 있습니다.' });
+    // 화면은 자리 값이 작은 것부터, 같으면 나중에 등록한 것부터 보인다. 그 순서로 바로 위에 있는 카드를 찾는다.
+    const above = sql`(${tasks.boardOrder} < ${next.order} or (${tasks.boardOrder} = ${next.order} and (${tasks.createdAt}, ${tasks.id}) > (${next.createdAt.toISOString()}::timestamptz, ${next.id}::uuid)))`;
+    const [prev] = await tx.select({ order: tasks.boardOrder }).from(tasks).where(and(others, above)).orderBy(desc(tasks.boardOrder), asc(tasks.createdAt), asc(tasks.id)).limit(1);
+    if (!prev) return next.order - ORDER_GAP;
+    const middle = (prev.order + next.order) / 2;
+    return prev.order < middle && middle < next.order ? middle : null;
+  };
+  const value = await between();
+  if (value !== null) return value;
+  // 같은 자리에 여러 번 끼워 넣어 사이가 다 찼다. 칸 전체를 보이는 순서대로 다시 벌려 놓는다.
+  await tx.execute(sql`
+    update tasks set board_order = placed.n * ${ORDER_GAP}
+    from (
+      select id, row_number() over (order by board_order asc, created_at desc, id desc) as n
+      from tasks where project_id = ${projectId} and status_id = ${statusId} and deleted_at is null and id <> ${id}
+    ) as placed
+    where tasks.id = placed.id`);
+  return (await between())!;
 }
 
 @Controller('tasks')
@@ -41,6 +85,7 @@ export class TasksController {
   async create(@User() user: CurrentUser, @Body(new ZodPipe(createTaskBody)) body: CreateTaskBody): Promise<Task> {
     const id = await this.db.transaction(async (tx) => {
       const projectId = body.projectId ?? (await this.defaultProject(tx, user));
+      await lockProject(tx, projectId, 'use');
       const { role } = await projectAccess(tx, user, projectId, 'edit');
       const type = body.typeId
         ? await this.findType(tx, projectId, body.typeId)
@@ -53,7 +98,8 @@ export class TasksController {
       const [task] = await tx
         .insert(tasks)
         .values({
-          projectId, title: body.title, typeId: type.id, statusId: todo!.id, bundleId: body.bundleId, assigneeId, dueDate: body.dueDate, createdBy: user.id,
+          projectId, title: body.title, typeId: type.id, statusId: todo!.id, boardOrder: await topOf(tx, projectId, todo!.id),
+          bundleId: body.bundleId, assigneeId, dueDate: body.dueDate, createdBy: user.id,
         })
         .returning();
       await tx.update(users).set({ lastProjectId: projectId }).where(eq(users.id, user.id));
@@ -77,10 +123,14 @@ export class TasksController {
     @User() user: CurrentUser, @Param('id', IdPipe) id: string, @Body(new ZodPipe(updateTaskBody)) body: UpdateTaskBody,
   ): Promise<Task> {
     await this.db.transaction(async (tx) => {
+      // 업무는 프로젝트를 옮기지 않으므로 잠그기 전에 읽어도 된다. 프로젝트를 업무보다 먼저 잡는다.
+      const [found] = await tx.select({ projectId: tasks.projectId }).from(tasks).where(and(eq(tasks.id, id), isNull(tasks.deletedAt)));
+      if (!found) throw notFound();
+      const { projectId } = found;
+      await lockProject(tx, projectId, 'use');
       // 잠근 뒤 읽어야 이력의 이전 값이 실제 이전 값과 같다.
-      const [locked] = await tx.select({ projectId: tasks.projectId }).from(tasks).where(and(eq(tasks.id, id), isNull(tasks.deletedAt))).for('update');
+      const [locked] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.id, id), isNull(tasks.deletedAt))).for('update');
       if (!locked) throw notFound();
-      const { projectId } = locked;
       await projectAccess(tx, user, projectId, 'edit');
       const before = (await findTask(tx, user, id))!;
       const set: Partial<typeof tasks.$inferInsert> = {};
@@ -103,8 +153,12 @@ export class TasksController {
         const [status] = await tx
           .select().from(projectStatuses).where(and(eq(projectStatuses.projectId, projectId), eq(projectStatuses.id, body.statusId)));
         if (!status) throw invalid({ statusId: '이 프로젝트에 없는 상태입니다.' });
+        set.statusId = status.id;
         // 자리를 따로 정하지 않으면 옮겨 간 칸의 맨 위에 놓는다.
-        Object.assign(set, { statusId: status.id, boardOrder: -Date.now() }, statusDates(before.status.kind, status.kind, new Date()));
+        if (body.beforeId === undefined) set.boardOrder = await topOf(tx, projectId, status.id);
+        const dates = statusDates(before.status.kind, status.kind, new Date());
+        if (dates.startedAt !== undefined) set.startedAt = dates.startedAt;
+        if (dates.completedAt !== undefined) set.completedAt = dates.completedAt;
         changes.push({ field: 'status', from: before.status.name, to: status.name });
       }
       if (body.bundleId !== undefined && body.bundleId !== (before.bundle?.id ?? null)) {
@@ -121,7 +175,7 @@ export class TasksController {
         set.dueDate = body.dueDate;
         changes.push({ field: 'dueDate', from: before.dueDate, to: body.dueDate });
       }
-      if (body.beforeId !== undefined) set.boardOrder = await this.placeBefore(tx, projectId, set.statusId ?? before.status.id, id, body.beforeId);
+      if (body.beforeId !== undefined) set.boardOrder = await placeBefore(tx, projectId, set.statusId ?? before.status.id, id, body.beforeId);
       if (!changes.length && set.boardOrder === undefined) return;
       await tx.update(tasks).set({ ...set, updatedAt: new Date() }).where(eq(tasks.id, id));
       // 칸 안에서 자리만 바꾼 것은 이력에 남기지 않는다.
@@ -204,20 +258,6 @@ export class TasksController {
     const [type] = await db.select().from(projectTypes).where(and(eq(projectTypes.projectId, projectId), eq(projectTypes.id, typeId)));
     if (!type) throw invalid({ typeId: '이 프로젝트에 없는 유형입니다.' });
     return type;
-  }
-
-  /** 같은 칸의 beforeId 바로 앞(null이면 맨 아래)에 놓을 때의 자리 값 */
-  private async placeBefore(db: Executor, projectId: string, statusId: string, id: string, beforeId: string | null): Promise<number> {
-    const column = await db
-      .select({ id: tasks.id, order: tasks.boardOrder })
-      .from(tasks)
-      .where(and(eq(tasks.projectId, projectId), eq(tasks.statusId, statusId), isNull(tasks.deletedAt), ne(tasks.id, id)))
-      .orderBy(asc(tasks.boardOrder), desc(tasks.createdAt), desc(tasks.id));
-    if (beforeId === null) return column.length ? column.at(-1)!.order + 1000 : -Date.now();
-    const at = column.findIndex((task) => task.id === beforeId);
-    if (at < 0) throw invalid({ beforeId: '같은 칸에 있는 업무 앞에만 놓을 수 있습니다.' });
-    const next = column[at]!.order;
-    return at === 0 ? next - 1000 : (column[at - 1]!.order + next) / 2;
   }
 
   private async findBundle(db: Executor, projectId: string, bundleId: string): Promise<string> {
