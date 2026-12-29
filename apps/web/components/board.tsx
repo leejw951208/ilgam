@@ -13,7 +13,7 @@ import { useBundles, useCreateTask, useMe, useMoveTask, useSave, useTasks } from
 import { useToday } from '@/lib/use-today';
 import { Avatar, Icon, StatusMark, TypeLabel, TypeMark } from './marks';
 import { Popover } from './popover';
-import { ProjectBell, ProjectSettingsLink } from './project-tools';
+import { ProjectSettingsLink } from './project-tools';
 import { useToast } from './toast';
 import { ErrorText, Field, MoreButton } from './ui';
 
@@ -136,9 +136,7 @@ export function Board({ project }: { project: ProjectDetail }) {
           {bundle && project.canEdit && <BundleEditor key={bundle.id} projectId={project.id} bundle={bundle} onDeleted={leaveBundle} />}
           <div className="self-center"><ProjectSettingsLink project={project} /></div>
         </div>
-        <Kinds project={project} tasks={all} counted={inBundle.filter(byWho)} chosen={types} toggle={toggleType} clear={() => setTypes([])} direct={width < 720 ? 2 : width < 1460 ? 4 : 6} />
-        <div className="-ml-2 border-l border-line pl-3"><ProjectBell projectId={project.id} /></div>
-      </header>
+        <Kinds project={project} tasks={all} counted={inBundle.filter(byWho)} chosen={types} toggle={toggleType} clear={() => setTypes([])} direct={width < 720 ? 2 : width < 1460 ? 4 : 6} />      </header>
       <People project={project} meId={me?.id} tasks={inBundle.filter(byType)} who={who} choose={(next) => setWho(next === who ? undefined : next)} room={width - 56} />
       <div className="flex h-11 shrink-0 items-center gap-1.5 overflow-hidden px-7 whitespace-nowrap text-muted">
         {active ? (
