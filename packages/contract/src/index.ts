@@ -38,10 +38,20 @@ export const updateProjectBody = z.object({
 });
 export const memberBody = z.object({ role: z.enum(['manager', 'member']) });
 
+export const bundleBody = z.object({
+  name: required('묶음 이름을', 50),
+  description: z.string().max(2000, '2000자까지 입력할 수 있습니다.').default(''),
+});
+export const updateBundleBody = z.object({
+  name: required('묶음 이름을', 50).optional(),
+  description: z.string().max(2000, '2000자까지 입력할 수 있습니다.').optional(),
+});
+
 export const createTaskBody = z.object({
   title: required('제목을', 200),
   projectId: uuid.optional(),
   typeId: uuid.optional(),
+  bundleId: uuid.nullable().optional(),
   assigneeId: uuid.nullable().optional(),
   dueDate: date.nullable().optional(),
 });
@@ -50,12 +60,15 @@ export const updateTaskBody = z.object({
   description: z.string().max(20000, '20000자까지 입력할 수 있습니다.').optional(),
   typeId: uuid.optional(),
   statusId: uuid.optional(),
+  bundleId: uuid.nullable().optional(),
   assigneeId: uuid.nullable().optional(),
   dueDate: date.nullable().optional(),
 });
 export const taskQuery = z.object({
   projectId: uuid.optional(),
   assignee: z.literal('me').optional(),
+  /** none은 묶음에 넣지 않은 업무 */
+  bundleId: z.union([uuid, z.literal('none')]).optional(),
   done: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   /** 휴지통. 프로젝트 관리자만 볼 수 있고 projectId가 있어야 한다. */
   deleted: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
@@ -71,6 +84,8 @@ export type AcceptResetBody = z.input<typeof acceptResetBody>;
 export type CreateInviteBody = z.input<typeof createInviteBody>;
 export type CreateProjectBody = z.input<typeof createProjectBody>;
 export type UpdateProjectBody = z.input<typeof updateProjectBody>;
+export type BundleBody = z.input<typeof bundleBody>;
+export type UpdateBundleBody = z.input<typeof updateBundleBody>;
 export type CreateTaskBody = z.input<typeof createTaskBody>;
 export type UpdateTaskBody = z.input<typeof updateTaskBody>;
 
@@ -103,6 +118,11 @@ export interface ProjectDetail extends ProjectSummary {
   types: { id: string; name: string; kind: TypeKind }[];
   members: ProjectMember[];
 }
+/** 상태 종류별 업무 수. 휴지통의 업무는 세지 않는다. */
+export type StatusCounts = Record<StatusKind, number>;
+export interface Bundle { id: string; name: string; description: string; counts: StatusCounts }
+/** all은 프로젝트 전체, none은 묶음에 넣지 않은 업무 */
+export interface BundleList { items: Bundle[]; all: StatusCounts; none: StatusCounts }
 export interface Task {
   id: string;
   title: string;
@@ -110,6 +130,7 @@ export interface Task {
   project: { id: string; name: string };
   type: { id: string; name: string; kind: TypeKind };
   status: { id: string; name: string; kind: StatusKind };
+  bundle: { id: string; name: string } | null;
   assignee: { id: string; name: string; isProjectMember: boolean } | null;
   dueDate: string | null;
   startedAt: string | null;

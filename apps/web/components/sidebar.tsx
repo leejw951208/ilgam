@@ -1,11 +1,14 @@
 'use client';
 
-import type { Me } from '@ilgam/contract';
+import type { Bundle, Me, StatusCounts } from '@ilgam/contract';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
-import { useProjects } from '@/lib/queries';
-import { Avatar, Icon, Logo } from './marks';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { api } from '@/lib/api';
+import { isComposingEnter } from '@/lib/ime';
+import { useBundles, useProjects, useSave } from '@/lib/queries';
+import { Avatar, Icon, Logo, Seg } from './marks';
+import { ErrorText } from './ui';
 
 const item = (active: boolean) =>
   `flex min-h-9 items-center rounded-l-md pr-4 pl-2.5 ${active ? 'bg-surface font-bold text-ink' : 'font-medium text-nav hover:bg-line'}`;
@@ -21,12 +24,71 @@ export function Sidebar({ me }: { me: Me }) {
       <nav aria-label="주 메뉴" className="mt-[18px] flex min-h-0 flex-1 flex-col">
         <Link href="/" aria-current={path === '/' ? 'page' : undefined} className={item(path === '/')}>내 업무</Link>
         <ProjectSwitch key={path} name={project?.name} projects={projects ?? []} />
-        {project && <Link href={`/projects/${project.id}`} aria-current={path === `/projects/${project.id}` ? 'page' : undefined} className={item(path === `/projects/${project.id}`)}>전체 업무</Link>}
-        <Link href="/settings" aria-current={path === '/settings' ? 'page' : undefined} className={`mt-auto gap-[9px] ${item(path === '/settings')}`}>
+        {project && <Bundles projectId={project.id} canEdit={project.canEdit} />}
+        <Link href="/settings" aria-current={path === '/settings' ? 'page' : undefined} className={`mt-auto shrink-0 gap-[9px] ${item(path === '/settings')}`}>
           <Avatar name={me.name} mine /><span className="min-w-0 flex-1 truncate font-semibold">{me.name}</span><span className="text-[13px] font-normal text-muted">설정</span>
         </Link>
       </nav>
     </aside>
+  );
+}
+
+/** 지금 프로젝트의 묶음과 진행 정도. 누르면 현황판에 그 묶음의 업무만 남는다. */
+function Bundles({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
+  const { data } = useBundles(projectId);
+  const base = `/projects/${projectId}`;
+  const onBoard = usePathname() === base;
+  const chosen = useSearchParams().get('bundle');
+  const row = (key: string | null, name: string, counts: StatusCounts) => {
+    const total = counts.todo + counts.in_progress + counts.custom + counts.done;
+    const active = onBoard && chosen === key;
+    return (
+      <Link
+        key={key ?? 'all'} href={key ? `${base}?bundle=${key}` : base} aria-current={active ? 'page' : undefined}
+        aria-label={`${name}, ${total}개 중 ${counts.done}개 완료`}
+        className={`block shrink-0 rounded-l-md py-2 pr-4 pl-2.5 ${active ? 'bg-surface font-bold text-ink' : 'font-medium text-nav hover:bg-line'}`}
+      >
+        <span className="flex justify-between gap-2.5"><span className="truncate">{name}</span><span className={`text-[13px] whitespace-nowrap ${active ? '' : 'font-normal text-muted'}`}>{counts.done}/{total}</span></span>
+        <Seg counts={counts} />
+      </Link>
+    );
+  };
+  return (
+    <>
+      <h2 className="flex shrink-0 justify-between pt-4 pr-4 pb-1.5 pl-2.5 text-[13px] font-semibold text-muted">묶음<span className="font-normal">완료/전체</span></h2>
+      <div className="flex min-h-0 flex-col gap-0.5 overflow-y-auto">
+        {data && row(null, '전체 업무', data.all)}
+        {data?.items.map((bundle: Bundle) => row(bundle.id, bundle.name, bundle.counts))}
+        {data && data.items.length > 0 && row('none', '묶음 없음', data.none)}
+        {canEdit && <AddBundle projectId={projectId} />}
+      </div>
+    </>
+  );
+}
+
+function AddBundle({ projectId }: { projectId: string }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const create = useSave((body: { name: string }) => api<Bundle>(`/projects/${projectId}/bundles`, 'POST', body), 'tasks');
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (name.trim() && !create.isPending) create.mutate({ name }, { onSuccess: () => { setName(''); setOpen(false); } });
+  };
+  if (!open) {
+    return <button type="button" className="flex min-h-9 shrink-0 items-center gap-2 rounded-l-md pr-4 pl-2.5 text-left text-muted hover:bg-line hover:text-ink" onClick={() => setOpen(true)}><Icon name="plus" className="size-3.5" />묶음 추가</button>;
+  }
+  return (
+    <form onSubmit={submit} className="mr-3 shrink-0 py-1">
+      <input
+        autoFocus aria-label="새 묶음 이름" placeholder="묶음 이름을 적고 Enter" maxLength={50} className="h-9 w-full rounded-md border border-edge bg-surface px-2.5"
+        value={name} onChange={(e) => setName(e.target.value)} onBlur={() => { if (!name.trim()) setOpen(false); }}
+        onKeyDown={(e) => {
+          if (isComposingEnter({ key: e.key, keyCode: e.keyCode, isComposing: e.nativeEvent.isComposing })) e.preventDefault();
+          if (e.key === 'Escape') { setName(''); setOpen(false); }
+        }}
+      />
+      <ErrorText error={create.error} />
+    </form>
   );
 }
 
@@ -44,14 +106,14 @@ function ProjectSwitch({ name, projects }: { name?: string; projects: { id: stri
   }, [open]);
   const link = 'flex min-h-[34px] items-center rounded px-2.5 font-medium hover:bg-now-soft';
   return (
-    <div ref={box} className="relative mt-4 mr-3 mb-2">
+    <div ref={box} className="relative mt-4 mr-3 shrink-0">
       <button ref={button} type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex h-[42px] w-full items-center gap-2 rounded-md border border-edge bg-mist px-2.5 text-left text-[15px] font-bold tracking-[-0.015em] hover:bg-surface">
         <span className="sr-only">프로젝트 바꾸기, 지금 </span><span className="min-w-0 flex-1 truncate">{name ?? '프로젝트 없음'}</span><Icon name="updown" />
       </button>
       {open && (
         <div className="absolute inset-x-0 top-full z-10 mt-1 max-h-96 overflow-y-auto rounded-md border border-edge bg-surface p-1 shadow-lg">
           <ul>{projects.map((p) => <li key={p.id}><Link href={`/projects/${p.id}`} className={link}>{p.name}</Link></li>)}</ul>
-          <Link href="/projects" className={`${link} text-sm text-muted ${projects.length ? 'mt-1 border-t border-line' : ''}`}>모든 프로젝트</Link>
+          <Link href="/projects" className={`${link} text-[13px] text-muted ${projects.length ? 'mt-1 border-t border-line' : ''}`}>모든 프로젝트</Link>
         </div>
       )}
     </div>

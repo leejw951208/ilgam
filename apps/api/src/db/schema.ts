@@ -73,6 +73,15 @@ export const projectTypes = pgTable('project_types', {
   position: integer('position').notNull(),
 }, (t) => [unique().on(t.projectId, t.id)]);
 
+export const bundles = pgTable('bundles', {
+  id: id(),
+  projectId: uuid('project_id').notNull().references(() => projects.id),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [unique().on(t.projectId, t.id), unique().on(t.projectId, t.name)]);
+
 export const tasks = pgTable('tasks', {
   id: id(),
   projectId: uuid('project_id').notNull().references(() => projects.id),
@@ -80,6 +89,7 @@ export const tasks = pgTable('tasks', {
   description: text('description').notNull().default(''),
   typeId: uuid('type_id').notNull(),
   statusId: uuid('status_id').notNull(),
+  bundleId: uuid('bundle_id'),
   assigneeId: uuid('assignee_id').references(() => users.id),
   dueDate: date('due_date', { mode: 'string' }),
   startedAt: time('started_at'),
@@ -91,10 +101,12 @@ export const tasks = pgTable('tasks', {
   deletedAt: time('deleted_at'),
   deletedBy: uuid('deleted_by').references(() => users.id),
 }, (t) => [
-  // 다른 프로젝트의 상태나 유형이 들어가지 않게 한다.
+  // 다른 프로젝트의 상태, 유형, 묶음이 들어가지 않게 한다.
   foreignKey({ columns: [t.projectId, t.statusId], foreignColumns: [projectStatuses.projectId, projectStatuses.id] }),
   foreignKey({ columns: [t.projectId, t.typeId], foreignColumns: [projectTypes.projectId, projectTypes.id] }),
+  foreignKey({ columns: [t.projectId, t.bundleId], foreignColumns: [bundles.projectId, bundles.id] }),
   index().on(t.projectId, t.statusId),
+  index().on(t.bundleId),
   index().on(t.assigneeId, t.dueDate),
 ]);
 

@@ -12,6 +12,8 @@ const ACTIONS: Record<string, string> = {
   'task.deleted': '업무를 휴지통으로 옮겼습니다',
   'task.restored': '휴지통의 업무를 되돌렸습니다',
   'task.purged': '업무를 완전히 삭제했습니다',
+  'bundle.created': '묶음을 만들었습니다',
+  'bundle.deleted': '묶음을 삭제했습니다',
   'project.created': '프로젝트를 만들었습니다',
   'project.member_added': '멤버를 넣었습니다',
   'project.member_role_changed': '역할을 바꿨습니다',
@@ -25,13 +27,13 @@ const ACTIONS: Record<string, string> = {
   'password.reset': '비밀번호를 재설정했습니다',
 };
 const FIELDS: Record<string, string> = {
-  title: '제목', description: '설명', type: '유형', status: '상태', assignee: '담당자', dueDate: '마감일',
+  title: '제목', description: '설명', type: '유형', status: '상태', bundle: '묶음', assignee: '담당자', dueDate: '마감일',
   name: '이름', visibility: '공개 범위', member: '멤버', role: '역할', user: '대상', project: '프로젝트',
 };
 
 /** 하나만 바꿨을 때 "상태를 바꿨습니다"처럼 쓴다. */
 const OBJECT: Record<string, string> = {
-  title: '제목을', description: '설명을', type: '유형을', status: '상태를', assignee: '담당자를', dueDate: '마감일을',
+  title: '제목을', description: '설명을', type: '유형을', status: '상태를', bundle: '묶음을', assignee: '담당자를', dueDate: '마감일을',
   name: '이름을', visibility: '공개 범위를', role: '역할을',
 };
 

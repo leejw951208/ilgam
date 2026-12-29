@@ -8,7 +8,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { daysLeft, formatDate, seoulDate } from '@/lib/dates';
 import { isComposingEnter } from '@/lib/ime';
-import { useMe, useProject, useRemoveTask, useTask, useUpdateTask } from '@/lib/queries';
+import { useBundles, useMe, useProject, useRemoveTask, useTask, useUpdateTask } from '@/lib/queries';
 import { useDraft } from '@/lib/use-draft';
 import { ActivityList } from './activity-list';
 import { DateField } from './date-field';
@@ -129,6 +129,7 @@ function Detail({ task }: { task: Task }) {
   const update = useUpdateTask(task.id);
   const { data: me } = useMe();
   const { data: project } = useProject(task.project.id);
+  const { data: bundles } = useBundles(task.project.id);
   const { assignee, canEdit } = task;
   const pick = 'pick pl-1.5 font-semibold text-ink';
   return (
@@ -162,6 +163,14 @@ function Detail({ task }: { task: Task }) {
             : <Plain empty={!task.dueDate}>{task.dueDate ? formatDate(task.dueDate) : '없음'}</Plain>}
         </Row>
         <Row label="시작일"><Plain empty={!task.startedAt}>{task.startedAt ? dateOf(task.startedAt) : '아직 시작 전'}</Plain></Row>
+        <Row label="묶음">
+          {canEdit ? (
+            <select className={task.bundle ? 'pick font-semibold text-ink' : 'pick font-normal'} aria-label="묶음" value={task.bundle?.id ?? ''} onChange={(e) => update.mutate({ bundleId: e.target.value || null })}>
+              <option value="">없음</option>
+              {(bundles?.items ?? (task.bundle ? [task.bundle] : [])).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          ) : <Plain empty={!task.bundle}>{task.bundle?.name ?? '없음'}</Plain>}
+        </Row>
         {task.completedAt && <Row label="완료일"><Plain>{dateOf(task.completedAt)}</Plain></Row>}
       </dl>
       <DescriptionEditor task={task} save={(description) => update.mutateAsync({ description })} />

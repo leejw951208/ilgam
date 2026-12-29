@@ -40,6 +40,21 @@ export function StatusMark({ kind, className = 'size-4' }: { kind: 'todo' | 'in_
   );
 }
 
+const SEG = [['done', 'bg-done'], ['custom', 'bg-step'], ['in_progress', 'bg-[#efbd1c]'], ['todo', 'bg-[#c3c1bd]']] as const;
+
+/** 업무 하나가 한 칸인 진행 막대. 완료에 가까운 것부터 짙은 색으로 놓는다. 업무가 많으면 비율로 그린다. */
+export function Seg({ counts }: { counts: Record<'todo' | 'in_progress' | 'custom' | 'done', number> }) {
+  const total = SEG.reduce((sum, [kind]) => sum + counts[kind], 0);
+  return (
+    <span aria-hidden className="mt-[7px] flex h-1.5 gap-0.5">
+      {!total && <i className="flex-1 bg-[#c3c1bd]/50" />}
+      {SEG.flatMap(([kind, color]) => (total > 24
+        ? counts[kind] ? [<i key={kind} className={color} style={{ flexGrow: counts[kind] }} />] : []
+        : Array.from({ length: counts[kind] }, (_, i) => <i key={kind + i} className={`flex-1 ${color}`} />)))}
+    </span>
+  );
+}
+
 /** 유형 이름의 첫 글자를 넣은 네모 */
 export const TypeMark = ({ name }: { name: string }) => (
   <span aria-hidden className="grid size-4 shrink-0 place-items-center rounded-[3px] border-[1.3px] border-current text-[10px] leading-none font-bold">{[...name][0]}</span>
