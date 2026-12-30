@@ -16,7 +16,9 @@ export function Providers({ children }: { children: ReactNode }) {
       },
     }),
     defaultOptions: {
-      queries: { staleTime: 10_000, retry: (count, error) => count < 2 && !(error instanceof ApiError && error.status >= 400 && error.status < 500) },
+      // 오프라인에서도 요청해야 서비스 워커가 저장본으로 답한다. 기본값이면 조회는 멈추고, 저장은 쌓였다가 연결된 뒤에 나간다.
+      mutations: { networkMode: 'always' },
+      queries: { networkMode: 'always', staleTime: 10_000, retry: (count, error) => navigator.onLine && count < 2 && !(error instanceof ApiError && error.status >= 400 && error.status < 500) },
     },
   }));
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;

@@ -31,5 +31,6 @@ ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
 WORKDIR /app
 COPY --from=build-web --chown=node:node /repo/apps/web/.next/standalone ./
 COPY --from=build-web --chown=node:node /repo/apps/web/.next/static ./apps/web/.next/static
+COPY --from=build-web --chown=node:node /repo/apps/web/public ./apps/web/public
 USER node
 CMD ["node", "apps/web/server.js"]
