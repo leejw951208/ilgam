@@ -28,7 +28,7 @@ export async function startApp(): Promise<TestApp> {
   if (!found.rowCount) await client.query('create database ilgam_test');
   await client.end();
   const db = await openDb(config.databaseUrl);
-  await db.execute(sql`truncate users, sessions, account_links, projects, project_members, project_statuses, project_types, tasks, activity_logs cascade`);
+  await db.execute(sql`truncate users, sessions, account_links, projects, project_members, project_statuses, project_types, tasks, holidays, activity_logs cascade`);
   await db.$client.end();
   const app = await createApp(config, false);
   await app.init();

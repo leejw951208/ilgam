@@ -1,5 +1,5 @@
 import type {
-  Activity, BoardSummary, BundleList, Unread, CreateTaskBody, Invite, Me, Page, ProjectDetail, ProjectSummary, Task, UpdateTaskBody, User,
+  Activity, BoardSummary, BundleList, Unread, CreateTaskBody, Holiday, Invite, Me, Page, ProjectDetail, ProjectSummary, Task, UpdateTaskBody, User,
 } from '@ilgam/contract';
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
@@ -17,6 +17,10 @@ export const useUsers = (enabled: boolean) =>
 
 export const useInvites = () =>
   useQuery({ queryKey: ['invites'], queryFn: () => api<Page<Invite>>('/invites'), select: (page) => page.items });
+
+/** 관리자가 추가한 임시공휴일 */
+export const useHolidays = () =>
+  useQuery({ queryKey: ['holidays'], queryFn: () => api<Page<Holiday>>('/holidays'), select: (page) => page.items, staleTime: 10 * 60_000 });
 
 export const useTask = (id: string) => useQuery({ queryKey: ['tasks', 'detail', id], queryFn: () => api<Task>(`/tasks/${id}`) });
 

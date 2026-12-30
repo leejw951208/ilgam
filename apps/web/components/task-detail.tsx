@@ -199,17 +199,14 @@ function TitleEditor({ task, save }: { task: Task; save: (title: string) => Prom
   );
 }
 
-/** 연도를 입력하는 동안 0002년 같은 중간값은 저장하지 않는다. */
-const isPlausibleDate = (value: string) => value === '' || (value >= '2000' && value < '2101');
-
 function DueDateEditor({ task, save }: { task: Task; save: (dueDate: string | null) => Promise<unknown> }) {
-  const date = useDraft({ saved: task.dueDate ?? '', save: (next) => save(next || null), isValid: isPlausibleDate, delay: 800 });
+  const date = useDraft({ saved: task.dueDate ?? '', save: (next) => save(next || null), isValid: () => true });
   const late = !task.completedAt && date.value !== '' && date.value < seoulDate();
   return (
     // 자리가 좁아, 마우스를 쓰는 화면에서는 지우기 버튼을 올렸을 때만 오른쪽 끝에 보인다.
     <span className="group/due relative flex min-w-0 flex-1 flex-wrap items-center">
       <DateField
-        value={date.value} empty="없음" late={late} icon={false} onChange={date.change} onBlur={date.leave}
+        value={date.value} empty="없음" late={late} icon={false} onChange={(value) => { date.change(value); date.leave(); }}
         clearClass="[@media(hover:hover)]:md:absolute [@media(hover:hover)]:md:right-0 [@media(hover:hover)]:md:bg-surface [@media(hover:hover)]:md:opacity-0 [@media(hover:hover)]:md:group-hover/due:opacity-100 [@media(hover:hover)]:md:focus-visible:opacity-100"
       />
       {late && <span className="font-bold whitespace-nowrap text-late">{daysLeft(date.value)}</span>}

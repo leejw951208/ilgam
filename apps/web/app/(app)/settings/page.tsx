@@ -1,15 +1,16 @@
 'use client';
 
-import type { LinkCreated, Me } from '@ilgam/contract';
+import type { Holiday, LinkCreated, Me } from '@ilgam/contract';
 import { useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { ActivityList } from '@/components/activity-list';
+import { DateField } from '@/components/date-field';
 import { ErrorText, Field, LinkBox, Loadable } from '@/components/ui';
 import { ApiError, api, fieldError } from '@/lib/api';
-import { formatDateTime } from '@/lib/dates';
-import { useInvites, useMe, useProjects, useSave, useUsers } from '@/lib/queries';
+import { formatDate, formatDateTime } from '@/lib/dates';
+import { useHolidays, useInvites, useMe, useProjects, useSave, useUsers } from '@/lib/queries';
 
 export default function SettingsPage() {
   const { data: me } = useMe();
@@ -22,6 +23,7 @@ export default function SettingsPage() {
         <>
           <Invites />
           <Users me={me} />
+          <Holidays />
           <section>
             <h2 className="heading mb-1.5">전체 설정 이력</h2>
             <ActivityList path="/activities" />
@@ -150,6 +152,43 @@ function Users({ me }: { me: Me }) {
         </ul>
       </Loadable>
       <ErrorText error={reset.error ?? remove.error} />
+    </section>
+  );
+}
+
+/** 정해진 공휴일은 앱에 담겨 있고, 새로 지정된 임시공휴일만 여기서 더한다. */
+function Holidays() {
+  const holidays = useHolidays();
+  const [date, setDate] = useState('');
+  const [name, setName] = useState('임시공휴일');
+  const add = useSave((body: { date: string; name: string }) => api<Holiday>('/holidays', 'POST', body), 'holidays');
+  const remove = useSave((id: string) => api<void>(`/holidays/${id}`, 'DELETE'), 'holidays');
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (date && name.trim()) add.mutate({ date, name }, { onSuccess: () => { setDate(''); setName('임시공휴일'); } });
+  };
+  return (
+    <section>
+      <h2 className="heading mb-1.5">임시공휴일</h2>
+      <div className="panel flex flex-col gap-3 p-4">
+        <p className="text-sm text-muted">정해진 공휴일은 이미 달력에 들어 있습니다. 새로 지정된 날만 추가하세요.</p>
+        <form onSubmit={submit} className="flex flex-wrap items-center gap-2">
+          <span className="rounded-md border border-edge py-0.5"><DateField value={date} empty="날짜 고르기" label="날짜" onChange={setDate} /></span>
+          <input className="field min-w-0 flex-1 basis-40" aria-label="공휴일 이름" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} />
+          <button className="btn shrink-0" disabled={add.isPending || !date || !name.trim()}>추가</button>
+        </form>
+        <ErrorText error={add.error ?? remove.error ?? holidays.error} />
+        {!!holidays.data?.length && (
+          <ul className="divide-y divide-line border-t border-line">
+            {holidays.data.map((holiday) => (
+              <li key={holiday.id} className="flex items-center gap-2 py-2">
+                <span className="min-w-0 flex-1">{formatDate(holiday.date)} <span className="text-muted">{holiday.name}</span></span>
+                <button type="button" className="btn-text" aria-label={`${formatDate(holiday.date)} ${holiday.name} 지우기`} disabled={remove.isPending} onClick={() => remove.mutate(holiday.id)}>지우기</button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </section>
   );
 }

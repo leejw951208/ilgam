@@ -118,6 +118,15 @@ export const tasks = pgTable('tasks', {
   index().on(t.assigneeId, t.dueDate),
 ]);
 
+/** 관리자가 추가한 임시공휴일 */
+export const holidays = pgTable('holidays', {
+  id: id(),
+  date: date('date', { mode: 'string' }).notNull().unique(),
+  name: text('name').notNull(),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+});
+
 // 원본이 지워져도 이력은 남아야 하므로 project_id와 task_id에는 외래 키를 걸지 않는다.
 export const activityLogs = pgTable('activity_logs', {
   id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),

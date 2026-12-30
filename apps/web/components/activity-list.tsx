@@ -31,12 +31,14 @@ const ACTIONS: Record<string, string> = {
   'invite.created': '초대 링크를 만들었습니다',
   'invite.canceled': '초대를 취소했습니다',
   'reset.created': '재설정 링크를 만들었습니다',
+  'holiday.created': '임시공휴일을 추가했습니다',
+  'holiday.deleted': '임시공휴일을 지웠습니다',
   'password.reset': '비밀번호를 재설정했습니다',
 };
 const FIELDS: Record<string, string> = {
   title: '제목', description: '설명', type: '유형', status: '상태', bundle: '묶음', assignee: '담당자', dueDate: '마감일',
   order: '순서', moved: '옮긴 업무',
-  name: '이름', visibility: '공개 범위', member: '멤버', role: '역할', user: '대상', project: '프로젝트',
+  name: '이름', visibility: '공개 범위', member: '멤버', role: '역할', user: '대상', project: '프로젝트', holiday: '날짜',
 };
 
 /** 하나만 바꿨을 때 "상태를 바꿨습니다"처럼 쓴다. */
@@ -59,7 +61,7 @@ function ChangeLine({ change }: { change: Change }) {
   const label = FIELDS[change.field] ?? change.field;
   if (change.field === 'description') return <details><summary>설명을 바꿨습니다</summary><Texts change={change} /></details>;
   if (change.from === null && change.field !== 'assignee' && change.field !== 'dueDate') return <p>{label}: {show(change, change.to)}</p>;
-  if (change.from === change.to || (change.field === 'member' && change.to === null)) return <p>{label}: {show(change, change.from)}</p>;
+  if (change.from === change.to || ((change.field === 'member' || change.field === 'holiday') && change.to === null)) return <p>{label}: {show(change, change.from)}</p>;
   return <p>{label}: {show(change, change.from)} → {show(change, change.to)}</p>;
 }
 
