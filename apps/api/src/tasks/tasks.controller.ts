@@ -13,6 +13,7 @@ import { IdPipe, ZodPipe } from '../common/pipes.js';
 import { DB, type Db, type Executor, type Tx } from '../db/db.js';
 import { activityLogs, bundles, projectMembers, projects, projectStatuses, projectTypes, tasks, users } from '../db/schema.js';
 import { canEdit, canManage, lockProject, projectAccess } from '../projects/access.js';
+import { plain, SlackService } from '../projects/slack.service.js';
 import { findTask, listTasks } from './task-query.js';
 
 /** 현황판에서 이웃한 카드 사이에 두는 자리 값의 간격 */
@@ -85,7 +86,7 @@ async function place(tx: Tx, projectId: string, statusId: string, id: string, wh
 
 @Controller('tasks')
 export class TasksController {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(@Inject(DB) private readonly db: Db, @Inject(SlackService) private readonly slack: SlackService) {}
 
   @Get()
   async list(@User() user: CurrentUser, @Query(new ZodPipe(taskQuery)) query: z.output<typeof taskQuery>): Promise<Page<Task>> {
@@ -128,7 +129,9 @@ export class TasksController {
       });
       return task!.id;
     });
-    return this.detail(user, id);
+    const task = await this.detail(user, id);
+    if (task.assignee && task.assignee.id !== user.id) this.announce(user, task, { assignee: task.assignee.name });
+    return task;
   }
 
   @Get(':id')
@@ -142,6 +145,8 @@ export class TasksController {
   async update(
     @User() user: CurrentUser, @Param('id', IdPipe) id: string, @Body(new ZodPipe(updateTaskBody)) body: UpdateTaskBody,
   ): Promise<Task> {
+    // Slack에 알릴 변화
+    const news: { assignee?: string; done?: boolean } = {};
     await this.db.transaction(async (tx) => {
       // 업무는 프로젝트를 옮기지 않으므로 잠그기 전에 읽어도 된다. 프로젝트를 업무보다 먼저 잡는다.
       const [found] = await tx.select({ projectId: tasks.projectId, statusId: tasks.statusId }).from(tasks).where(and(eq(tasks.id, id), isNull(tasks.deletedAt)));
@@ -187,6 +192,7 @@ export class TasksController {
         const dates = statusDates(before.status.kind, status.kind, new Date());
         if (dates.startedAt !== undefined) set.startedAt = dates.startedAt;
         if (dates.completedAt !== undefined) set.completedAt = dates.completedAt;
+        news.done = status.kind === 'done';
         changes.push({ field: 'status', from: before.status.name, to: status.name });
       }
       if (body.bundleId !== undefined && body.bundleId !== (before.bundle?.id ?? null)) {
@@ -197,6 +203,7 @@ export class TasksController {
       if (body.assigneeId !== undefined && body.assigneeId !== (before.assignee?.id ?? null)) {
         const name = body.assigneeId ? await this.findAssignee(tx, projectId, body.assigneeId) : null;
         set.assigneeId = body.assigneeId;
+        if (name && body.assigneeId !== user.id) news.assignee = name;
         changes.push({ field: 'assignee', from: before.assignee?.name ?? null, to: name });
       }
       if (body.dueDate !== undefined && body.dueDate !== before.dueDate) {
@@ -210,7 +217,19 @@ export class TasksController {
       // 칸 안에서 자리만 바꾼 것은 이력에 남기지 않는다.
       if (changes.length) await record(tx, { action: 'task.updated', actorId: user.id, projectId, taskId: id, changes });
     });
-    return this.detail(user, id);
+    const task = await this.detail(user, id);
+    if (news.assignee || news.done) this.announce(user, task, news);
+    return task;
+  }
+
+  /** 배정과 완료를 Slack에 알린다. 한 번에 둘 다 바꿨으면 한 글로 보낸다. */
+  private announce(user: CurrentUser, task: Task, { assignee, done }: { assignee?: string; done?: boolean }): void {
+    const actor = plain(user.name);
+    this.slack.notify(task.project.id, (project) => [
+      ...(assignee ? [`${actor} 님이 ${plain(assignee)} 님에게 업무를 배정했습니다`] : []),
+      ...(done ? [`${actor} 님이 업무를 완료했습니다`] : []),
+      `${this.slack.link(task)} · ${project}`,
+    ].join('\n'));
   }
 
   /** 휴지통으로 옮긴다. */

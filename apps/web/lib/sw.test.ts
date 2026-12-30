@@ -90,9 +90,9 @@ test('임시공휴일도 저장해 오프라인 달력에서 보인다', async (
   expect(sw.saved()).toEqual(['/api/holidays']);
 });
 
-test('링크, 멤버 관리, 로그인 화면은 저장하지 않는다', async () => {
+test('링크, 멤버 관리, Slack 연결, 로그인 화면은 저장하지 않는다', async () => {
   sw.server = () => Response.json({});
-  for (const path of ['/api/links/token', '/api/invites', '/api/users', '/api/activities', '/api/health']) expect(await sw.request(path)).toBeUndefined();
+  for (const path of ['/api/links/token', '/api/invites', '/api/users', '/api/activities', '/api/health', '/api/projects/1/slack']) expect(await sw.request(path)).toBeUndefined();
   for (const path of ['/links/token', '/login', '/password']) await sw.visit(path);
   expect(sw.saved()).toEqual([]);
 });

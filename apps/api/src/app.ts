@@ -16,19 +16,24 @@ import { BundlesController } from './projects/bundles.controller.js';
 import { NewsController } from './projects/news.controller.js';
 import { OptionsController } from './projects/options.controller.js';
 import { ProjectsController } from './projects/projects.controller.js';
+import { SlackController } from './projects/slack.controller.js';
+import { SLACK_SEND, sendToSlack, type SlackSend } from './projects/slack-send.js';
+import { SlackService } from './projects/slack.service.js';
 import { TasksController } from './tasks/tasks.controller.js';
 
 @Module({})
 export class AppModule implements OnApplicationShutdown {
   constructor(@Inject(DB) private readonly db: Db) {}
 
-  static register(config: Config): DynamicModule {
+  static register(config: Config, send: SlackSend): DynamicModule {
     return {
       module: AppModule,
-      controllers: [AuthController, UsersController, ProjectsController, BundlesController, OptionsController, NewsController, TasksController, HolidaysController],
+      controllers: [AuthController, UsersController, ProjectsController, BundlesController, OptionsController, SlackController, NewsController, TasksController, HolidaysController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DB, useFactory: () => openDb(config.databaseUrl) },
+        { provide: SLACK_SEND, useValue: send },
+        SlackService,
         SessionService,
         LoginLimiter,
         SetupService,
@@ -43,8 +48,8 @@ export class AppModule implements OnApplicationShutdown {
   }
 }
 
-export async function createApp(config: Config, log = true): Promise<INestApplication> {
-  const app = await NestFactory.create(AppModule.register(config), log ? {} : { logger: ['error'] });
+export async function createApp(config: Config, log = true, send: SlackSend = (url, text) => sendToSlack(url, text)): Promise<INestApplication> {
+  const app = await NestFactory.create(AppModule.register(config, send), log ? {} : { logger: ['error'] });
   app.setGlobalPrefix('api');
   app.use(cookieParser());
   app.enableShutdownHooks();

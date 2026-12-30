@@ -55,6 +55,11 @@ export const optionBody = z.object({ name: required('이름을', 20) });
 export const reorderBody = z.object({ ids: z.array(uuid).max(50) });
 export const removeOptionQuery = z.object({ moveTo: uuid.optional() });
 
+export const slackBody = z.object({
+  webhookUrl: z.string({ error: '웹훅 주소를 입력하세요.' }).trim()
+    .regex(/^https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9]+\/[A-Za-z0-9]+\/[A-Za-z0-9]{8,100}$/, 'https://hooks.slack.com/services/로 시작하는 웹훅 주소를 넣으세요.'),
+});
+
 /** 쉼표로 이은 id 목록 */
 const idList = z.string().max(1200).transform((value) => value.split(',')).pipe(z.array(uuid).max(30));
 /** none은 묶음에 넣지 않았거나 담당자가 없는 업무 */
@@ -109,6 +114,7 @@ export type BundleBody = z.input<typeof bundleBody>;
 export type UpdateBundleBody = z.input<typeof updateBundleBody>;
 export type HolidayBody = z.input<typeof holidayBody>;
 export type OptionBody = z.input<typeof optionBody>;
+export type SlackBody = z.input<typeof slackBody>;
 export type CreateTaskBody = z.input<typeof createTaskBody>;
 export type UpdateTaskBody = z.input<typeof updateTaskBody>;
 
@@ -125,6 +131,7 @@ export type ErrorCode =
   | 'CONFLICT'
   | 'LINK_EXPIRED'
   | 'TOO_MANY_ATTEMPTS'
+  | 'SLACK_FAILED'
   | 'INTERNAL';
 
 export interface ApiErrorBody { code: ErrorCode; message: string; fields?: Record<string, string> }
@@ -144,6 +151,8 @@ export interface ProjectDetail extends ProjectSummary {
   types: { id: string; name: string; kind: TypeKind }[];
   members: ProjectMember[];
 }
+/** 연결한 Slack 웹훅. 주소는 끝 네 글자만 보인다. 연결하지 않았으면 null */
+export interface Slack { webhook: string | null }
 /** 상태 종류별 업무 수. 휴지통의 업무는 세지 않는다. */
 export type StatusCounts = Record<StatusKind, number>;
 export interface Bundle { id: string; name: string; description: string; counts: StatusCounts }

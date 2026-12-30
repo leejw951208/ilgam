@@ -75,6 +75,15 @@ export const projectTypes = pgTable('project_types', {
   position: integer('position').notNull(),
 }, (t) => [unique().on(t.projectId, t.id), unique().on(t.projectId, t.name)]);
 
+/** 프로젝트에 연결한 Slack 웹훅. 주소를 아는 사람은 누구나 채널에 글을 보낼 수 있어, 프로젝트를 읽을 때 딸려 나가지 않게 따로 둔다. */
+export const projectSlack = pgTable('project_slack', {
+  projectId: uuid('project_id').primaryKey().references(() => projects.id),
+  webhookUrl: text('webhook_url').notNull(),
+  // 마감 전날 알림을 마지막으로 처리한 날(한국 시간). 다시 켜도 같은 날 두 번 보내지 않게 한다.
+  dueSentOn: date('due_sent_on', { mode: 'string' }),
+  createdAt: createdAt(),
+});
+
 export const bundles = pgTable('bundles', {
   id: id(),
   projectId: uuid('project_id').notNull().references(() => projects.id),

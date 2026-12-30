@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { Icon, StatusMark, TypeMark } from '@/components/marks';
+import { SlackSettings } from '@/components/slack-settings';
 import { useToast } from '@/components/toast';
 import { ErrorText, Field, Loadable, MoreButton } from '@/components/ui';
 import { api, fieldError } from '@/lib/api';
@@ -27,6 +28,7 @@ export default function ProjectSettingsPage() {
           <Members project={project} />
           {project.canManage && <Options project={project} which="statuses" />}
           {project.canManage && <Options project={project} which="types" />}
+          {project.canManage && <SlackSettings projectId={id} />}
           {project.canManage && <Trash projectId={id} />}
         </>
       )}

@@ -7,6 +7,8 @@ const LIMIT = { [STATIC]: 400, [PAGES]: 100, [DATA]: 300 };
 // 링크 토큰이나 멤버 관리 정보가 기기에 남지 않게, 저장할 것만 적는다.
 const PAGE = /^\/(projects(\/[^/]+(\/settings)?)?|tasks\/[^/]+|settings)?$/;
 const API = /^\/api\/(me|projects|tasks|news|holidays)(\/|$)/;
+/** 프로젝트 관리자만 보는 Slack 연결은 저장하지 않는다. */
+const PRIVATE = /^\/api\/projects\/[^/]+\/slack$/;
 /** 고치고 받은 응답이 조회 응답과 같은 자원 */
 const RESOURCE = /^\/api\/(me|projects\/[^/]+|tasks\/[^/]+)$/;
 const AUTH = /^\/api\/(auth\/|links\/)/;
@@ -111,6 +113,6 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') {
     if (AUTH.test(url.pathname) || RESOURCE.test(url.pathname)) event.respondWith(change(event, url));
   } else if (request.mode === 'navigate') event.respondWith(page(event, url));
-  else if (API.test(url.pathname)) event.respondWith(read(event, url));
+  else if (API.test(url.pathname) && !PRIVATE.test(url.pathname)) event.respondWith(read(event, url));
   else if (url.pathname.startsWith('/_next/static/')) event.respondWith(asset(event));
 });

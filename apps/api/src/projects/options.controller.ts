@@ -10,6 +10,7 @@ import { DB, type Db, type Tx } from '../db/db.js';
 import { projectStatuses, projectTypes, tasks } from '../db/schema.js';
 import { ORDER_GAP, statusDates } from '../tasks/tasks.controller.js';
 import { lockProject, projectAccess } from './access.js';
+import { plain, SlackService } from './slack.service.js';
 
 const MAX_CUSTOM = 20;
 
@@ -83,7 +84,7 @@ const toOption = (row: Option): ProjectOption => ({ id: row.id, name: row.name, 
 /** 프로젝트 관리자가 상태와 유형을 추가하고, 이름을 바꾸고, 제거한다. 기본 상태와 유형은 그대로 둔다. */
 @Controller('projects/:projectId')
 export class OptionsController {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(@Inject(DB) private readonly db: Db, @Inject(SlackService) private readonly slack: SlackService) {}
 
   @Post('statuses')
   addStatus(@User() user: CurrentUser, @Param('projectId', IdPipe) projectId: string, @Body(new ZodPipe(optionBody)) body: OptionBody) {
@@ -185,8 +186,10 @@ export class OptionsController {
   }
 
   /** 업무가 남아 있으면 moveTo로 옮긴 뒤 제거한다. 옮긴 업무마다 이력을 남긴다. */
-  private remove<Row extends Option>(options: Options<Row>, user: CurrentUser, projectId: string, id: string, moveTo?: string): Promise<void> {
-    return this.change(user, projectId, async (tx) => {
+  private async remove<Row extends Option>(options: Options<Row>, user: CurrentUser, projectId: string, id: string, moveTo?: string): Promise<void> {
+    // 제거하면서 한꺼번에 완료가 된 업무 수. 업무마다 보내면 채널이 넘치므로 한 번만 알린다.
+    let done = 0;
+    await this.change(user, projectId, async (tx) => {
       const rows = await options.rows(tx, projectId);
       const row = rows.find((item) => item.id === id);
       if (!row) throw notFound();
@@ -203,11 +206,15 @@ export class OptionsController {
         await recordMany(tx, used.map((task) => ({
           action: 'task.updated', actorId: user.id, projectId, taskId: task.id, changes: [{ field: options.name, from: row.name, to: target.name }],
         })));
+        if (target.kind === 'done') done = used.filter((task) => !task.deletedAt).length;
         changes.push({ field: 'moved', from: `${used.length}개`, to: target.name });
       }
       await options.drop(tx, id);
       await options.arrange(tx, rows.filter((item) => item.id !== id));
       await record(tx, { action: `${options.name}.deleted`, actorId: user.id, projectId, changes });
     });
+    if (done) {
+      this.slack.notify(projectId, (project) => `${plain(user.name)} 님이 상태를 제거하면서 업무 ${done}개를 완료로 옮겼습니다 · ${project}`);
+    }
   }
 }
