@@ -15,6 +15,7 @@ import { DateField } from './date-field';
 import { Avatar, Icon, TypeMark } from './marks';
 import { StatusRail } from './status';
 import { useToast } from './toast';
+import { OfflineNotice } from './offline';
 import { ErrorText, Loadable } from './ui';
 
 const TITLE = 'text-[22px] leading-[30px] font-extrabold tracking-[-0.03em]';
@@ -51,6 +52,8 @@ export function TaskDetail({ id, onClose, flush = false }: { id: string; onClose
         </div>
       </div>
       <div className={`pt-5 pb-10 ${flush ? '' : 'px-6'}`}>
+        {/* 옆 창이 본문의 안내를 가린다. */}
+        {!flush && <div className="mb-4 empty:hidden"><OfflineNotice /></div>}
         <Loadable query={query}>
           {task && (
             <>

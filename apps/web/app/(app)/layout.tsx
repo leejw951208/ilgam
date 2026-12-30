@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { type ReactNode, Suspense, useEffect } from 'react';
+import { OfflineSupport } from '@/components/offline';
 import { Sidebar } from '@/components/sidebar';
 import { ToastProvider } from '@/components/toast';
 import { ErrorText } from '@/components/ui';
@@ -44,6 +45,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
       </nav>
       <ToastProvider>
       <main className={`flex w-full flex-col gap-5 px-4 pt-5 pb-24 md:px-7 ${width}`}>
+        <OfflineSupport />
         <Suspense>{children}</Suspense>
       </main>
       </ToastProvider>
