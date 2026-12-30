@@ -5,3 +5,5 @@
 **/*.tsbuildinfo
 .env
 docs
+*.dump
+*.dump.part
