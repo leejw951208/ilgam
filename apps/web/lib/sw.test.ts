@@ -84,6 +84,12 @@ test('업무를 고치면 저장본도 바뀌고, 지우면 사라진다', async
   expect(sw.saved()).toEqual([]);
 });
 
+test('임시공휴일도 저장해 오프라인 달력에서 보인다', async () => {
+  sw.server = () => Response.json({ items: [] });
+  await sw.request('/api/holidays');
+  expect(sw.saved()).toEqual(['/api/holidays']);
+});
+
 test('링크, 멤버 관리, 로그인 화면은 저장하지 않는다', async () => {
   sw.server = () => Response.json({});
   for (const path of ['/api/links/token', '/api/invites', '/api/users', '/api/activities', '/api/health']) expect(await sw.request(path)).toBeUndefined();

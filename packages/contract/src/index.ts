@@ -47,6 +47,9 @@ export const updateBundleBody = z.object({
   description: z.string().max(2000, '2000자까지 입력할 수 있습니다.').optional(),
 });
 
+/** 관리자가 추가하는 임시공휴일 */
+export const holidayBody = z.object({ date, name: required('이름을', 30) });
+
 /** 프로젝트에 추가하는 상태나 유형 */
 export const optionBody = z.object({ name: required('이름을', 20) });
 export const reorderBody = z.object({ ids: z.array(uuid).max(50) });
@@ -104,6 +107,7 @@ export type CreateProjectBody = z.input<typeof createProjectBody>;
 export type UpdateProjectBody = z.input<typeof updateProjectBody>;
 export type BundleBody = z.input<typeof bundleBody>;
 export type UpdateBundleBody = z.input<typeof updateBundleBody>;
+export type HolidayBody = z.input<typeof holidayBody>;
 export type OptionBody = z.input<typeof optionBody>;
 export type CreateTaskBody = z.input<typeof createTaskBody>;
 export type UpdateTaskBody = z.input<typeof updateTaskBody>;
@@ -130,6 +134,8 @@ export interface User { id: string; loginId: string; name: string; isAdmin: bool
 export interface LinkCreated { url: string; expiresAt: string }
 export interface LinkInfo { kind: 'invite' | 'reset'; expiresAt: string; loginId: string | null }
 export interface Invite { id: string; createdAt: string; expiresAt: string; projects: { id: string; name: string }[] }
+/** 관리자가 추가한 임시공휴일. 정해진 공휴일은 화면에 담겨 있다. */
+export interface Holiday { id: string; date: string; name: string }
 export interface ProjectSummary { id: string; name: string; description: string; isPublic: boolean; canEdit: boolean; canManage: boolean }
 export interface ProjectMember { id: string; name: string; loginId: string; role: Role }
 export interface ProjectOption { id: string; name: string; kind: StatusKind | TypeKind }

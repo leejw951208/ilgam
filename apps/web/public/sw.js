@@ -6,7 +6,7 @@ const LIMIT = { [STATIC]: 400, [PAGES]: 100, [DATA]: 300 };
 
 // 링크 토큰이나 멤버 관리 정보가 기기에 남지 않게, 저장할 것만 적는다.
 const PAGE = /^\/(projects(\/[^/]+(\/settings)?)?|tasks\/[^/]+|settings)?$/;
-const API = /^\/api\/(me|projects|tasks|news)(\/|$)/;
+const API = /^\/api\/(me|projects|tasks|news|holidays)(\/|$)/;
 /** 고치고 받은 응답이 조회 응답과 같은 자원 */
 const RESOURCE = /^\/api\/(me|projects\/[^/]+|tasks\/[^/]+)$/;
 const AUTH = /^\/api\/(auth\/|links\/)/;
