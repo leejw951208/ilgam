@@ -495,14 +495,14 @@ function Card({ task, project, today, showBundle, open, busy, moveTo, onDrag, on
       <li {...drag} className={`relative grid shrink-0 grid-cols-[26px_minmax(0,1fr)] gap-x-1 border-b border-[#b9b7b2] pt-1.5 pr-1.5 pb-[9px] ${open ? 'bg-surface' : 'hover:bg-[#d2cfca]'} ${busy ? 'opacity-50' : ''}`}>
         {status('left', '-mt-0.5')}
         {title('font-medium')}
-        <p className="col-start-2 mt-0.5 flex justify-between gap-2 text-[#4e4c47]"><span>{formatDate(seoulDate(new Date(task.completedAt!)), today)} 완료</span><span className="truncate">{assignee}</span></p>
+        <p className="col-start-2 mt-0.5 flex justify-between gap-2 text-[#4e4c47]"><span><span className="tabular-nums">{task.key}</span> · {formatDate(seoulDate(new Date(task.completedAt!)), today)} 완료</span><span className="truncate">{assignee}</span></p>
       </li>
     );
   }
   return (
     <li {...drag} className={`relative shrink-0 rounded border bg-surface px-3 py-[9px] ${open ? 'border-accent shadow-[inset_0_0_0_1px_var(--color-accent)]' : 'border-[#c4c2be] hover:border-accent'} ${busy ? 'opacity-40' : ''}`}>
       <div className="flex items-start justify-between gap-1.5">{title('font-semibold')}{status('right', '-mt-[3px] -mr-[5px]')}</div>
-      <div className="mt-1 flex flex-wrap gap-x-3 text-muted"><TypeLabel name={task.type.name} />{showBundle && task.bundle && <span className="truncate">{task.bundle.name}</span>}{(task.commentCount > 0 || task.fileCount > 0) && <span className="ml-auto flex shrink-0 gap-2">{task.commentCount > 0 && <span>댓글 {task.commentCount}</span>}{task.fileCount > 0 && <span>파일 {task.fileCount}</span>}</span>}</div>
+      <div className="mt-1 flex flex-wrap gap-x-3 text-muted"><span className="tabular-nums">{task.key}</span><TypeLabel name={task.type.name} />{showBundle && task.bundle && <span className="truncate">{task.bundle.name}</span>}{(task.commentCount > 0 || task.fileCount > 0) && <span className="ml-auto flex shrink-0 gap-2">{task.commentCount > 0 && <span>댓글 {task.commentCount}</span>}{task.fileCount > 0 && <span>파일 {task.fileCount}</span>}</span>}</div>
       <div className="mt-[7px] flex items-center justify-between gap-2 whitespace-nowrap text-muted">
         <span className={`flex items-center gap-[5px] ${late ? 'font-bold text-late' : task.dueDate === today ? 'font-bold text-ink' : ''}`}>{late && <Icon name="flag" />}{due}</span>
         <span className="flex min-w-0 items-center gap-1.5">

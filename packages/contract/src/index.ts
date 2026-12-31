@@ -32,13 +32,22 @@ export const acceptInviteBody = z.object({ loginId: loginIdSchema, name: require
 export const acceptResetBody = z.object({ password });
 export const createInviteBody = z.object({ projectIds: z.array(uuid).max(100).default([]) });
 
+/** 프로젝트의 키. 업무 번호(WEB-12) 앞에 붙는다. 소문자로 넣어도 대문자로 바꾼다. */
+export const projectKey = z.string({ error: '키를 입력하세요.' }).trim().toUpperCase()
+  .regex(/^[A-Z][A-Z0-9]{1,9}$/, '키는 영문으로 시작하는 영문·숫자 2~10자여야 합니다.');
+/** 업무 번호의 모양(WEB-12). 숫자는 9자리까지라 DB의 정수에 들어간다. */
+export const TASK_KEY = /^([A-Za-z][A-Za-z0-9]{1,9})-([1-9][0-9]{0,8})$/;
+
 export const createProjectBody = z.object({
   name: required('프로젝트 이름을', 50),
+  key: projectKey,
   description: free(2000).default(''),
   isPublic: z.boolean().default(false),
 });
 export const updateProjectBody = z.object({
   name: required('프로젝트 이름을', 50).optional(),
+  /** 관리자만 바꾼다. 바꾸면 그 프로젝트의 모든 업무 번호가 새 키로 보인다. */
+  key: projectKey.optional(),
   description: free(2000).optional(),
   isPublic: z.boolean().optional(),
 });
@@ -107,7 +116,7 @@ export const taskQuery = z.object({
   deleted: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   cursor: z.string().max(500).optional(),
 });
-/** 볼 수 있는 모든 프로젝트에서 업무를 찾는 조건. 최근에 등록한 순으로 주고, 휴지통의 업무는 찾지 않는다. */
+/** 볼 수 있는 모든 프로젝트에서 업무를 찾는 조건. 낱말이 업무 번호(WEB-12)면 그 번호의 업무도 찾는다. 최근에 등록한 순으로 주고, 휴지통의 업무는 찾지 않는다. */
 export const searchQuery = z.object({
   /** 제목이나 설명에 든 글자. 띄어 쓴 낱말은 모두 들어 있어야 한다. 비우면 조건에 맞는 업무를 모두 준다. */
   q: z.string().trim().max(100, '100자까지 입력할 수 있습니다.').refine(storable, UNSTORABLE).optional(),
@@ -184,9 +193,9 @@ export interface LinkInfo { kind: 'invite' | 'reset'; expiresAt: string; loginId
 export interface Invite { id: string; createdAt: string; expiresAt: string; projects: { id: string; name: string }[] }
 /** 관리자가 추가한 임시공휴일. 정해진 공휴일은 화면에 담겨 있다. */
 export interface Holiday { id: string; date: string; name: string }
-export interface ProjectSummary { id: string; name: string; description: string; isPublic: boolean; canEdit: boolean; canManage: boolean }
+export interface ProjectSummary { id: string; name: string; key: string; description: string; isPublic: boolean; canEdit: boolean; canManage: boolean }
 /** 보관한 프로젝트. 관리자만 보고, 되돌리거나 완전히 지운다. */
-export interface ArchivedProject { id: string; name: string; description: string; archivedAt: string; archivedBy: { id: string; name: string } | null; taskCount: number }
+export interface ArchivedProject { id: string; name: string; key: string; description: string; archivedAt: string; archivedBy: { id: string; name: string } | null; taskCount: number }
 export interface ProjectMember { id: string; name: string; loginId: string; role: Role }
 export interface ProjectOption { id: string; name: string; kind: StatusKind | TypeKind }
 export interface ProjectDetail extends ProjectSummary {
@@ -212,9 +221,11 @@ export interface BoardSummary {
 }
 export interface Task {
   id: string;
+  /** 업무 번호(WEB-12). 프로젝트의 키와 프로젝트 안의 번호를 이은 것이다. 번호는 바뀌지 않지만 키는 관리자가 바꿀 수 있다. */
+  key: string;
   title: string;
   description: string;
-  project: { id: string; name: string };
+  project: { id: string; name: string; key: string };
   type: { id: string; name: string; kind: TypeKind };
   status: { id: string; name: string; kind: StatusKind };
   bundle: { id: string; name: string } | null;

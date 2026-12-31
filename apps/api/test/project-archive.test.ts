@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { accountLinks, activityLogs, bundles, comments, projectMembers, projects, projectSlack, projectStatuses, projectTypes, taskFiles, tasks } from '../src/db/schema.js';
 import { seoulClock, SlackService } from '../src/projects/slack.service.js';
 import { PushService } from '../src/push/push.service.js';
-import { adminClient, Client, join, PASSWORD, startApp, type TestApp, tokenOf } from './helpers.js';
+import { adminClient, Client, join, PASSWORD, startApp, type TestApp, tokenOf, key } from './helpers.js';
 
 let t: TestApp;
 let admin: Client;
@@ -36,7 +36,7 @@ beforeEach(async () => {
 
 /** 멤버 둘과 업무, 묶음, 댓글, 파일이 있는 프로젝트 */
 async function filled(name: string, isPublic = false) {
-  const project: ProjectDetail = (await admin.post('/projects', { name, isPublic }).expect(201)).body;
+  const project: ProjectDetail = (await admin.post('/projects', { key: key(), name, isPublic }).expect(201)).body;
   await admin.put(`/projects/${project.id}/members/${hana.id}`, { role: 'member' }).expect(200);
   await admin.put(`/projects/${project.id}/members/${manager.id}`, { role: 'manager' }).expect(200);
   const bundle = (await hana.client.post(`/projects/${project.id}/bundles`, { name: '묶음' }).expect(201)).body;
@@ -105,7 +105,7 @@ describe('보관', () => {
   });
   it('보관한 프로젝트만 관리하던 사람은 전체 멤버 목록을 받지 못한다', async () => {
     const only = await join(t.app, admin, 'onlymanager');
-    const project: ProjectDetail = (await admin.post('/projects', { name: '관리하던 곳' }).expect(201)).body;
+    const project: ProjectDetail = (await admin.post('/projects', { key: key(), name: '관리하던 곳' }).expect(201)).body;
     await admin.put(`/projects/${project.id}/members/${only.id}`, { role: 'manager' }).expect(200);
     await only.client.get('/users').expect(200);
     await admin.delete(`/projects/${project.id}`).expect(204);

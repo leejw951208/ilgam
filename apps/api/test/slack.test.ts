@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { activityLogs, projectSlack } from '../src/db/schema.js';
 import { sendToSlack, SlackError } from '../src/projects/slack-send.js';
 import { passedDue, SlackService } from '../src/projects/slack.service.js';
-import { adminClient, type Client, join, ORIGIN, startApp, type TestApp } from './helpers.js';
+import { adminClient, type Client, join, ORIGIN, startApp, type TestApp, key } from './helpers.js';
 
 const HOOK = 'https://hooks.slack.com/services/T000/B000/secretsecretABCD';
 let t: TestApp;
@@ -22,7 +22,7 @@ beforeAll(async () => {
   t = await startApp(async (url, text) => { sent.push({ url, text }); await answer(); });
   slack = t.app.get(SlackService);
   admin = await adminClient(t.app);
-  p = (await admin.post('/projects', { name: 'A&B' })).body;
+  p = (await admin.post('/projects', { key: key(), name: 'A&B' })).body;
   manager = await join(t.app, admin, 'manager', [p.id]);
   member = await join(t.app, admin, 'member', [p.id]);
   await admin.put(`/projects/${p.id}/members/${manager.id}`, { role: 'manager' }).expect(200);
@@ -34,7 +34,7 @@ const url = (path = '') => `/projects/${p.id}/slack${path}`;
 const status = (kind: string) => p.statuses.find((s) => s.kind === kind)!.id;
 const add = async (body: object) => (await member.client.post('/tasks', { projectId: p.id, ...body }).expect(201)).body as Task;
 const texts = async () => { await slack.settle(); return sent.map((x) => x.text); };
-const link = (task: Task, title = task.title) => `<${ORIGIN}/tasks/${task.id}|${title}>`;
+const link = (task: Task, title = task.title) => `<${ORIGIN}/tasks/${task.id}|${task.key} ${title}>`;
 
 describe('웹훅 설정', () => {
   it('프로젝트 관리자만 다루고, 주소는 어디에도 그대로 나오지 않는다', async () => {

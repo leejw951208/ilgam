@@ -99,15 +99,16 @@ function AddBundle({ projectId }: { projectId: string }) {
   );
 }
 
-/** 프로젝트 선택 상자 안에서 이름만 적어 새 프로젝트를 만든다. 만들면 그 프로젝트로 간다. */
+/** 프로젝트 선택 상자 안에서 이름과 키를 적어 새 프로젝트를 만든다. 만들면 그 프로젝트로 간다. */
 function NewProject() {
   const router = useRouter();
   const [writing, setWriting] = useState(false);
   const [name, setName] = useState('');
-  const create = useSave((body: { name: string }) => api<ProjectDetail>('/projects', 'POST', body), 'projects');
+  const [key, setKey] = useState('');
+  const create = useSave((body: { name: string; key: string }) => api<ProjectDetail>('/projects', 'POST', body), 'projects');
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (name.trim() && !create.isPending) create.mutate({ name }, { onSuccess: (project) => router.push(`/projects/${project.id}`) });
+    if (name.trim() && key.trim() && !create.isPending) create.mutate({ name, key }, { onSuccess: (project) => router.push(`/projects/${project.id}`) });
   };
   if (!writing) {
     return (
@@ -119,10 +120,17 @@ function NewProject() {
   return (
     <form onSubmit={submit} className="p-1">
       <input
-        autoFocus aria-label="새 프로젝트 이름" placeholder="프로젝트 이름을 적고 Enter" maxLength={50} className="h-9 w-full rounded-md border border-edge bg-surface px-2.5"
+        autoFocus aria-label="새 프로젝트 이름" placeholder="프로젝트 이름" maxLength={50} className="h-9 w-full rounded-md border border-edge bg-surface px-2.5"
         value={name} onChange={(e) => setName(e.target.value)}
         onKeyDown={(e) => { if (isComposingEnter({ key: e.key, keyCode: e.keyCode, isComposing: e.nativeEvent.isComposing })) e.preventDefault(); }}
       />
+      <div className="mt-1 flex gap-1">
+        <input
+          aria-label="새 프로젝트 키" placeholder="키 (예: WEB)" maxLength={10} autoCapitalize="characters" autoComplete="off" spellCheck={false}
+          className="h-9 min-w-0 flex-1 rounded-md border border-edge bg-surface px-2.5 uppercase placeholder:normal-case" value={key} onChange={(e) => setKey(e.target.value)}
+        />
+        <button className="h-9 shrink-0 rounded-md border border-accent bg-accent px-3 font-bold text-white hover:bg-done disabled:opacity-50" disabled={create.isPending || !name.trim() || !key.trim()}>만들기</button>
+      </div>
       <ErrorText error={create.error} />
     </form>
   );

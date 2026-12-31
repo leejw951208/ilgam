@@ -2,7 +2,7 @@ import type { BundleList, ProjectDetail, Task } from '@ilgam/contract';
 import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { projectStatuses, tasks } from '../src/db/schema.js';
-import { adminClient, type Client, join, startApp, type TestApp } from './helpers.js';
+import { adminClient, type Client, join, startApp, type TestApp, key } from './helpers.js';
 
 let t: TestApp;
 let admin: Client;
@@ -19,7 +19,7 @@ afterAll(() => t.app.close());
 
 /** 테스트마다 새 프로젝트를 써서 서로 영향을 주지 않게 한다. */
 const project = async (name: string) => {
-  const p = (await admin.post('/projects', { name }).expect(201)).body as ProjectDetail;
+  const p = (await admin.post('/projects', { key: key(), name }).expect(201)).body as ProjectDetail;
   await admin.put(`/projects/${p.id}/members/${hana.id}`, { role: 'member' }).expect(200);
   return p;
 };

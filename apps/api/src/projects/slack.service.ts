@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
-import { and, asc, eq, inArray, isNull, lt, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { CONFIG, type Config } from '../config.js';
 import { DB, type Db } from '../db/db.js';
 import { projects, projectSlack, tasks, users } from '../db/schema.js';
@@ -9,6 +9,9 @@ const HOUR = 3_600_000;
 const DUE_HOUR = 9;
 /** 마감 전날 알림에 제목까지 적는 업무 수 */
 const DUE_LIMIT = 20;
+
+/** 업무 번호(WEB-12). 프로젝트와 함께 읽을 때 쓴다. */
+export const taskKey = sql<string>`${projects.key} || '-' || ${tasks.number}`;
 
 /** Slack 문법으로 읽히지 않게 바꾼다. 제목에 적은 <!channel>이 채널 전체를 부르는 일을 막는다. */
 export const plain = (value: string) => value.replace(/\s+/g, ' ').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
@@ -55,8 +58,8 @@ export class SlackService implements OnApplicationBootstrap, OnModuleDestroy {
     while (this.pending.size) await Promise.all(this.pending);
   }
 
-  link(task: { id: string; title: string }): string {
-    return `<${new URL(`/tasks/${task.id}`, this.config.appUrl).href}|${plain(task.title)}>`;
+  link(task: { id: string; key: string; title: string }): string {
+    return `<${new URL(`/tasks/${task.id}`, this.config.appUrl).href}|${task.key} ${plain(task.title)}>`;
   }
 
   /** 저장이 끝난 뒤에 부른다. 기다리지 않고 바로 돌아온다. text는 프로젝트 이름을 받아 보낼 글을 만든다. */
@@ -83,8 +86,8 @@ export class SlackService implements OnApplicationBootstrap, OnModuleDestroy {
       .returning({ projectId: projectSlack.projectId });
     await Promise.all(claimed.map(async ({ projectId }) => {
       const due = await this.db
-        .select({ id: tasks.id, title: tasks.title, assignee: users.name })
-        .from(tasks).leftJoin(users, eq(users.id, tasks.assigneeId))
+        .select({ id: tasks.id, key: taskKey, title: tasks.title, assignee: users.name })
+        .from(tasks).innerJoin(projects, eq(projects.id, tasks.projectId)).leftJoin(users, eq(users.id, tasks.assigneeId))
         .where(and(eq(tasks.projectId, projectId), eq(tasks.dueDate, tomorrow), isNull(tasks.completedAt), isNull(tasks.deletedAt)))
         .orderBy(asc(tasks.createdAt), asc(tasks.id));
       if (!due.length) return;

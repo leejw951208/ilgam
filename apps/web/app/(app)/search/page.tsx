@@ -83,7 +83,7 @@ export default function SearchPage() {
           <label className="flex min-w-0 flex-1 basis-60 items-center">
             <span className="flex shrink-0 items-center pr-3 pl-3.5"><Icon name="search" /></span>
             <input
-              ref={input} className="h-10 w-full min-w-0 text-base font-medium outline-none placeholder:font-normal placeholder:text-quiet" aria-label="찾는 말" placeholder="제목이나 설명에 든 말" maxLength={100} enterKeyHint="search"
+              ref={input} className="h-10 w-full min-w-0 text-base font-medium outline-none placeholder:font-normal placeholder:text-quiet" aria-label="찾는 말" placeholder="제목이나 설명에 든 말, 업무 번호" maxLength={100} enterKeyHint="search"
               value={text} onChange={(e) => setText(e.target.value)}
             />
           </label>

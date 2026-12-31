@@ -7,7 +7,7 @@ const TYPES = [['feature', '기능'], ['bug', '버그'], ['doc', '문서'], ['ot
 
 export async function insertProject(
   tx: Tx,
-  values: { name: string; description?: string; isPublic?: boolean },
+  values: { name: string; key: string; description?: string; isPublic?: boolean },
   creator: { id: string; name: string },
 ): Promise<string> {
   const [project] = await tx.insert(projects).values({ ...values, createdBy: creator.id }).returning();

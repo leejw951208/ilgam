@@ -44,6 +44,7 @@ export function TaskDetail({ id, onClose, flush = false }: { id: string; onClose
     <>
       <div className={`sticky top-0 z-2 flex h-[52px] items-center gap-2 border-b border-line bg-surface text-muted ${flush ? '' : 'pr-3 pl-6'}`}>
         {task && <Link href={`/projects/${task.project.id}`} className="truncate hover:text-ink hover:underline">{task.project.name}</Link>}
+        {task && <span className="shrink-0 font-semibold text-ink tabular-nums">{task.key}</span>}
         <div className="ml-auto flex shrink-0">
           {task?.canEdit && <TaskMenu task={task} onRemoved={onRemoved} />}
           {onClose && (

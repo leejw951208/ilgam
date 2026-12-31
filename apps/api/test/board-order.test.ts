@@ -2,7 +2,7 @@ import type { ProjectDetail, Task } from '@ilgam/contract';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { tasks } from '../src/db/schema.js';
-import { adminClient, Client, startApp, type TestApp, tokenOf } from './helpers.js';
+import { adminClient, Client, startApp, type TestApp, tokenOf, key } from './helpers.js';
 
 let t: TestApp;
 let admin: Client;
@@ -12,8 +12,8 @@ let other: ProjectDetail;
 beforeAll(async () => {
   t = await startApp();
   admin = await adminClient(t.app);
-  p = (await admin.post('/projects', { name: 'A' })).body;
-  other = (await admin.post('/projects', { name: 'B' })).body;
+  p = (await admin.post('/projects', { key: key(), name: 'A' })).body;
+  other = (await admin.post('/projects', { key: key(), name: 'B' })).body;
 });
 afterAll(() => t.app.close());
 
@@ -55,7 +55,7 @@ describe('현황판 카드 순서', () => {
     expect((await column('todo')).at(-1)).toBe('다');
   });
   it('바로 뒤에 놓을 수도 있다. 앞과 뒤를 함께 주면 받지 않는다', async () => {
-    const fresh = (await admin.post('/projects', { name: '뒤에 놓기' }).expect(201)).body as ProjectDetail;
+    const fresh = (await admin.post('/projects', { key: key(), name: '뒤에 놓기' }).expect(201)).body as ProjectDetail;
     const [one, two, three] = [await create('하나', fresh.id), await create('둘', fresh.id), await create('셋', fresh.id)];
     const titles = async () => ((await admin.get(`/tasks?projectId=${fresh.id}&column=${fresh.statuses[0]!.id}`).expect(200)).body.items as Task[]).map((x) => x.title);
     expect(await titles()).toEqual(['셋', '둘', '하나']);
@@ -67,7 +67,7 @@ describe('현황판 카드 순서', () => {
     expect((await admin.patch(`/tasks/${one.id}`, { afterId: one.id }).expect(400)).body.fields).toHaveProperty('afterId');
   });
   it('칸마다 놓인 순서대로 50건씩 이어 읽는다', async () => {
-    const big = (await admin.post('/projects', { name: '큰 프로젝트' }).expect(201)).body as ProjectDetail;
+    const big = (await admin.post('/projects', { key: key(), name: '큰 프로젝트' }).expect(201)).body as ProjectDetail;
     const [todo, doing, done] = ['todo', 'in_progress', 'done'].map((kind) => big.statuses.find((s) => s.kind === kind)!.id);
     const made: Task[] = [];
     for (let i = 0; i < 120; i++) made.push(await create(`업무 ${i}`, big.id));
@@ -103,7 +103,7 @@ describe('현황판 카드 순서', () => {
     expect((await admin.get(`/tasks?projectId=${big.id}&column=${p.statuses[0]!.id}`).expect(400)).body.fields).toHaveProperty('column');
   });
   it('담당자, 유형, 묶음으로 거른 칸과 개수를 서버가 준다', async () => {
-    const f = (await admin.post('/projects', { name: '거르기' }).expect(201)).body as ProjectDetail;
+    const f = (await admin.post('/projects', { key: key(), name: '거르기' }).expect(201)).body as ProjectDetail;
     const invite = await admin.post('/invites', { projectIds: [f.id] }).expect(201);
     const hana = new Client(t.app);
     const hanaId = (await hana.post(`/links/${tokenOf(invite.body.url)}`, { loginId: 'hana', name: '김하나', password: 'member-password' }).expect(201)).body.id as string;
@@ -160,7 +160,7 @@ describe('현황판 카드 순서', () => {
     await admin.patch(`/projects/${p.id}`, { isPublic: false }).expect(200);
   });
   it('자리 값이 같은 카드가 쪽 경계에 걸려도 빠지거나 겹치지 않는다', async () => {
-    const tied = (await admin.post('/projects', { name: '동률' }).expect(201)).body as ProjectDetail;
+    const tied = (await admin.post('/projects', { key: key(), name: '동률' }).expect(201)).body as ProjectDetail;
     for (let i = 0; i < 70; i++) await create(`동률 ${i}`, tied.id);
     await t.db.update(tasks).set({ boardOrder: 5 }).where(eq(tasks.projectId, tied.id));
     const first = (await admin.get(`/tasks?projectId=${tied.id}&column=${tied.statuses[0]!.id}`).expect(200)).body;
@@ -174,7 +174,7 @@ describe('현황판 카드 순서', () => {
     expect(again.items.slice(0, 3).map((x: Task) => x.title)).toEqual(['동률 69', '끼움', '동률 68']);
   });
   it('같은 카드 뒤에 60번 놓아도 늘 그 자리에 들어가고, 다른 칸으로 옮기면서 뒤에 놓을 수도 있다', async () => {
-    const f = (await admin.post('/projects', { name: '뒤에 반복' }).expect(201)).body as ProjectDetail;
+    const f = (await admin.post('/projects', { key: key(), name: '뒤에 반복' }).expect(201)).body as ProjectDetail;
     const [todo, doing] = [f.statuses[0]!.id, f.statuses.find((s) => s.kind === 'in_progress')!.id];
     const top = await create('맨 위', f.id);
     await patch(top.id, { statusId: doing });
@@ -198,7 +198,7 @@ describe('현황판 카드 순서', () => {
     for (const afterId of [top.id, gone.id]) expect((await admin.patch(`/tasks/${here.id}`, { afterId }).expect(400)).body.fields).toHaveProperty('afterId');
   });
   it('완료 칸도 50건씩 이어 읽고, 다른 목록의 위치 값은 받지 않는다', async () => {
-    const f = (await admin.post('/projects', { name: '완료 많음' }).expect(201)).body as ProjectDetail;
+    const f = (await admin.post('/projects', { key: key(), name: '완료 많음' }).expect(201)).body as ProjectDetail;
     const [todo, done] = [f.statuses[0]!.id, f.statuses.find((s) => s.kind === 'done')!.id];
     for (let i = 0; i < 55; i++) await patch((await create(`끝낸 ${i}`, f.id)).id, { statusId: done });
     for (let i = 0; i < 55; i++) await create(`남은 ${i}`, f.id);
@@ -214,7 +214,7 @@ describe('현황판 카드 순서', () => {
     await page(`&column=${todo}&cursor=${listCursor}`).expect(400);
   });
   it('같은 조건이면 개수와 칸에서 읽은 업무 수가 같고, 다른 프로젝트의 id로 거르면 0건이다', async () => {
-    const f = (await admin.post('/projects', { name: '수 맞추기' }).expect(201)).body as ProjectDetail;
+    const f = (await admin.post('/projects', { key: key(), name: '수 맞추기' }).expect(201)).body as ProjectDetail;
     const bug = f.types.find((x) => x.kind === 'bug')!.id;
     const bundle = (await admin.post(`/projects/${f.id}/bundles`, { name: '묶음' }).expect(201)).body.id as string;
     for (let i = 0; i < 12; i++) {
@@ -235,7 +235,7 @@ describe('현황판 카드 순서', () => {
     const invite = await admin.post('/invites', { projectIds: [] }).expect(201);
     const looker = new Client(t.app);
     await looker.post(`/links/${tokenOf(invite.body.url)}`, { loginId: 'looker', name: '구경꾼', password: 'viewer-password' }).expect(201);
-    const f = (await admin.post('/projects', { name: '공개 판', isPublic: true }).expect(201)).body as ProjectDetail;
+    const f = (await admin.post('/projects', { key: key(), name: '공개 판', isPublic: true }).expect(201)).body as ProjectDetail;
     const [one, two] = [await create('하나', f.id), await create('둘', f.id)];
     await looker.patch(`/tasks/${one.id}`, { afterId: two.id }).expect(403);
     await looker.patch(`/tasks/${one.id}`, { beforeId: null }).expect(403);

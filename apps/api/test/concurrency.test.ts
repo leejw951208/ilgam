@@ -2,7 +2,7 @@ import type { ProjectDetail, Task } from '@ilgam/contract';
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { tasks } from '../src/db/schema.js';
-import { adminClient, type Client, join, startApp, type TestApp } from './helpers.js';
+import { adminClient, type Client, join, startApp, type TestApp, key } from './helpers.js';
 
 let t: TestApp;
 let admin: Client;
@@ -12,7 +12,7 @@ let p: ProjectDetail;
 beforeAll(async () => {
   t = await startApp();
   admin = await adminClient(t.app);
-  p = (await admin.post('/projects', { name: 'A' })).body;
+  p = (await admin.post('/projects', { key: key(), name: 'A' })).body;
   hana = await join(t.app, admin, 'hana', [p.id]);
 });
 afterAll(() => t.app.close());
@@ -63,7 +63,7 @@ describe('겹친 요청', () => {
     }
   });
   it('두 사람이 같은 카드 앞에 동시에 놓아도 자리 값이 겹치지 않는다', async () => {
-    const fresh = (await admin.post('/projects', { name: '순서' }).expect(201)).body as ProjectDetail;
+    const fresh = (await admin.post('/projects', { key: key(), name: '순서' }).expect(201)).body as ProjectDetail;
     const make = async (title: string) => (await admin.post('/tasks', { title, projectId: fresh.id }).expect(201)).body as Task;
     for (let i = 0; i < ROUNDS; i++) {
       const anchor = await make('기준');
@@ -75,7 +75,7 @@ describe('겹친 요청', () => {
     expect(new Set(orders).size).toBe(orders.length);
   });
   it('같은 칸에서 여러 카드를 동시에 옮겨도 서로 기다리다 멈추지 않는다', async () => {
-    const fresh = (await admin.post('/projects', { name: '교착' }).expect(201)).body as ProjectDetail;
+    const fresh = (await admin.post('/projects', { key: key(), name: '교착' }).expect(201)).body as ProjectDetail;
     // 동시에 등록해 자리 값이 같은 카드를 만든다. 그 사이에 놓으면 칸 전체를 다시 벌려 놓게 된다.
     const made = (await Promise.all(Array.from({ length: 12 }, (_, i) => admin.post('/tasks', { title: `카드 ${i}`, projectId: fresh.id })))).map((r) => r.body as Task);
     expect(made.every((x) => x.id)).toBe(true);

@@ -2,7 +2,7 @@ import type { ProjectDetail, Task } from '@ilgam/contract';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { tasks } from '../src/db/schema.js';
-import { adminClient, type Client, join, startApp, type TestApp } from './helpers.js';
+import { adminClient, type Client, join, startApp, type TestApp, key } from './helpers.js';
 
 let t: TestApp;
 let admin: Client;
@@ -13,8 +13,8 @@ let b: ProjectDetail;
 beforeAll(async () => {
   t = await startApp();
   admin = await adminClient(t.app);
-  a = (await admin.post('/projects', { name: 'A' })).body;
-  b = (await admin.post('/projects', { name: 'B' })).body;
+  a = (await admin.post('/projects', { key: key(), name: 'A' })).body;
+  b = (await admin.post('/projects', { key: key(), name: 'B' })).body;
   hana = await join(t.app, admin, 'hana', [a.id, b.id]);
 });
 afterAll(() => t.app.close());
@@ -128,12 +128,12 @@ describe('이력', () => {
 
 describe('목록', () => {
   it('마감일이 같거나 없는 업무가 50건을 넘어도 빠지거나 겹치지 않는다', async () => {
-    const p = (await admin.post('/projects', { name: '목록' })).body as ProjectDetail;
+    const p = (await admin.post('/projects', { key: key(), name: '목록' })).body as ProjectDetail;
     const createdBy = (await admin.get('/me')).body.id;
     const base = { projectId: p.id, typeId: p.types[0]!.id, statusId: p.statuses[0]!.id, createdBy };
     const sameTime = new Date();
     await t.db.insert(tasks).values(Array.from({ length: 130 }, (_, i) => ({
-      ...base, title: `t${i}`, dueDate: i < 65 ? '2027-01-01' : null, createdAt: sameTime,
+      ...base, number: i + 1, title: `t${i}`, dueDate: i < 65 ? '2027-01-01' : null, createdAt: sameTime,
     })));
     const seen: Task[] = [];
     let cursor: string | null = null;
