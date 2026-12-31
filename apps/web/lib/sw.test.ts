@@ -22,7 +22,22 @@ function start() {
     keys: async () => [...stores.keys()],
   };
   const listeners: Record<string, (event: unknown) => void> = {};
+  const shown: { title: string; body: string; url: unknown }[] = [];
+  const opened: string[] = [];
+  const windows: { url: string; focus: () => Promise<void>; navigate: (url: string) => Promise<void> }[] = [];
   const worker = {
+    shown, opened, windows,
+    /** 서버가 보낸 푸시. text가 JSON이 아니면 읽지 못한 것으로 본다. */
+    push: async (text: string) => {
+      const waits: Promise<unknown>[] = [];
+      listeners.push!({ data: { json: () => JSON.parse(text) }, waitUntil: (work: Promise<unknown>) => waits.push(work) });
+      await Promise.all(waits);
+    },
+    click: async (url: unknown) => {
+      const waits: Promise<unknown>[] = [];
+      listeners.notificationclick!({ notification: { close: () => {}, data: { url } }, waitUntil: (work: Promise<unknown>) => waits.push(work) });
+      await Promise.all(waits);
+    },
     server: (_path: string, _method: string): Response | Promise<Response> => { throw new TypeError('offline'); },
     saved: () => [...stores.values()].flatMap((store) => [...store.keys()]).map((key) => key.replace(ORIGIN, '')),
     request: async (path: string, method = 'GET', mode = 'cors') => {
@@ -44,7 +59,11 @@ function start() {
     },
   };
   const self = {
-    location: { origin: ORIGIN }, skipWaiting: () => {}, clients: { claim: async () => {} },
+    location: { origin: ORIGIN }, skipWaiting: () => {},
+    clients: { claim: async () => {}, matchAll: async () => windows, openWindow: async (url: string) => { opened.push(url.replace(ORIGIN, '')); } },
+    registration: {
+      showNotification: async (title: string, options: { body: string; data: { url: unknown } }) => { shown.push({ title, body: options.body, url: options.data.url }); },
+    },
     addEventListener: (type: string, listener: (event: unknown) => void) => { listeners[type] = listener; },
   };
   const fetch = async (input: string | { url: string; method: string }) => {
@@ -150,4 +169,28 @@ test('저장한 조회가 300개를 넘으면 오래된 것부터 지운다', as
   for (let i = 0; i <= 300; i += 1) await sw.request(`/api/tasks/${i}`);
   expect(sw.saved()).toHaveLength(300);
   expect(sw.saved()).not.toContain('/api/tasks/0');
+});
+
+test('푸시가 오면 알림을 띄우고, 내용을 읽지 못해도 띄운다', async () => {
+  await sw.push(JSON.stringify({ title: '하나 님이 댓글을 달았습니다', body: '로그인 오류: 확인했습니다', url: '/tasks/1' }));
+  await sw.push('깨진 내용');
+  expect(sw.shown).toEqual([
+    { title: '하나 님이 댓글을 달았습니다', body: '로그인 오류: 확인했습니다', url: '/tasks/1' },
+    { title: '일감', body: '', url: undefined },
+  ]);
+});
+
+test('알림을 누르면 그 화면을 새 창으로 열고, 다른 사이트 주소는 열지 않는다', async () => {
+  await sw.click('/tasks/1');
+  await sw.click('https://evil.test/steal');
+  await sw.click(undefined);
+  expect(sw.opened).toEqual(['/tasks/1', '/', '/']);
+});
+
+test('열려 있는 창이 있으면 그 창에서 연다', async () => {
+  const moved: string[] = [];
+  let focused = 0;
+  sw.windows.push({ url: ORIGIN + '/projects/1', focus: async () => { focused += 1; }, navigate: async (url) => { moved.push(url.replace(ORIGIN, '')); } });
+  await sw.click('/tasks/2');
+  expect([focused, moved, sw.opened]).toEqual([1, ['/tasks/2'], []]);
 });

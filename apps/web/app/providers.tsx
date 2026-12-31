@@ -4,6 +4,7 @@ import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-qu
 import { useRouter } from 'next/navigation';
 import { type ReactNode, useState } from 'react';
 import { ApiError } from '@/lib/api';
+import { forgetPush } from '@/lib/push';
 
 export function Providers({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -11,7 +12,10 @@ export function Providers({ children }: { children: ReactNode }) {
     queryCache: new QueryCache({
       onError: (error) => {
         if (!(error instanceof ApiError)) return;
-        if (error.body.code === 'UNAUTHORIZED') router.replace('/login');
+        if (error.body.code === 'UNAUTHORIZED') {
+          void forgetPush().catch(() => {});
+          router.replace('/login');
+        }
         if (error.body.code === 'PASSWORD_CHANGE_REQUIRED') router.replace('/password');
       },
     }),

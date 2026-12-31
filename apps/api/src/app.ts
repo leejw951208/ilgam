@@ -19,6 +19,9 @@ import { ProjectsController } from './projects/projects.controller.js';
 import { SlackController } from './projects/slack.controller.js';
 import { SLACK_SEND, sendToSlack, type SlackSend } from './projects/slack-send.js';
 import { SlackService } from './projects/slack.service.js';
+import { PUSH_SEND, type PushSend, sendPush } from './push/push-send.js';
+import { PushController } from './push/push.controller.js';
+import { PushService } from './push/push.service.js';
 import { CommentsController } from './tasks/comments.controller.js';
 import { TasksController } from './tasks/tasks.controller.js';
 
@@ -26,15 +29,17 @@ import { TasksController } from './tasks/tasks.controller.js';
 export class AppModule implements OnApplicationShutdown {
   constructor(@Inject(DB) private readonly db: Db) {}
 
-  static register(config: Config, send: SlackSend): DynamicModule {
+  static register(config: Config, send: SlackSend, push: PushSend): DynamicModule {
     return {
       module: AppModule,
-      controllers: [AuthController, UsersController, ProjectsController, BundlesController, OptionsController, SlackController, NewsController, TasksController, CommentsController, HolidaysController],
+      controllers: [AuthController, UsersController, ProjectsController, BundlesController, OptionsController, SlackController, NewsController, TasksController, CommentsController, HolidaysController, PushController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DB, useFactory: () => openDb(config.databaseUrl) },
         { provide: SLACK_SEND, useValue: send },
         SlackService,
+        { provide: PUSH_SEND, useValue: push },
+        PushService,
         SessionService,
         LoginLimiter,
         SetupService,
@@ -49,8 +54,10 @@ export class AppModule implements OnApplicationShutdown {
   }
 }
 
-export async function createApp(config: Config, log = true, send: SlackSend = (url, text) => sendToSlack(url, text)): Promise<INestApplication> {
-  const app = await NestFactory.create(AppModule.register(config, send), log ? {} : { logger: ['error'] });
+export async function createApp(
+  config: Config, log = true, send: SlackSend = (url, text) => sendToSlack(url, text), push: PushSend = (...args) => sendPush(...args),
+): Promise<INestApplication> {
+  const app = await NestFactory.create(AppModule.register(config, send, push), log ? {} : { logger: ['error'] });
   app.setGlobalPrefix('api');
   app.use(cookieParser());
   app.enableShutdownHooks();

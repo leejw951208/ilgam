@@ -106,6 +106,39 @@ self.addEventListener('activate', (event) => event.waitUntil((async () => {
 self.addEventListener('message', (event) => {
   if (event.data?.type === 'visit') event.waitUntil(visit(event.data.path).catch(() => {}));
 });
+// 서버가 보낸 푸시 알림을 띄운다. 내용은 { title, body, url }이다.
+self.addEventListener('push', (event) => {
+  let message = {};
+  try {
+    message = event.data.json();
+  } catch {
+    // 읽지 못해도 알림은 띄워야 한다. 띄우지 않으면 브라우저가 구독을 끊을 수 있다.
+  }
+  event.waitUntil(self.registration.showNotification(message.title || '일감', {
+    body: message.body || '', icon: '/icon-192.png', badge: '/icon-192.png', data: { url: message.url },
+  }));
+});
+
+// 알림을 누르면 그 화면을 연다. 열려 있는 창이 있으면 그 창에서 연다.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  // 이 앱의 주소만 연다.
+  let target = new URL('/', self.location.origin);
+  try {
+    const wanted = new URL(event.notification.data?.url ?? '/', self.location.origin);
+    if (wanted.origin === self.location.origin) target = wanted;
+  } catch {
+    // 주소를 읽지 못하면 첫 화면을 연다.
+  }
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const open = windows.find((client) => new URL(client.url).origin === self.location.origin);
+    if (!open) return self.clients.openWindow(target.href);
+    await open.focus();
+    return open.navigate(target.href).catch(() => self.clients.openWindow(target.href));
+  })());
+});
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);

@@ -10,6 +10,7 @@ import { IdPipe, ZodPipe } from '../common/pipes.js';
 import { DB, type Db, type Tx } from '../db/db.js';
 import { comments, tasks, users } from '../db/schema.js';
 import { canEdit, canManage, projectAccess } from '../projects/access.js';
+import { PushService } from '../push/push.service.js';
 
 const cursorOf = z.tuple([cursorTime, z.uuid()]);
 
@@ -31,7 +32,7 @@ const toComment = (user: CurrentUser, role: Role | null, row: Row, authorName: s
 
 @Controller()
 export class CommentsController {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(@Inject(DB) private readonly db: Db, @Inject(PushService) private readonly push: PushService) {}
 
   /** 최근에 쓴 것부터 준다. 휴지통에 있는 업무의 댓글은 볼 수 없다. */
   @Get('tasks/:id/comments')
@@ -64,14 +65,21 @@ export class CommentsController {
 
   @Post('tasks/:id/comments')
   async create(@User() user: CurrentUser, @Param('id', IdPipe) id: string, @Body(new ZodPipe(commentBody)) body: CommentBody): Promise<Comment> {
-    return this.db.transaction(async (tx) => {
+    const { comment, task } = await this.db.transaction(async (tx) => {
       // 쓰는 사이에 업무가 휴지통으로 가거나 완전히 지워지지 않게 업무를 잡는다.
-      const [task] = await tx.select({ projectId: tasks.projectId }).from(tasks).where(and(eq(tasks.id, id), isNull(tasks.deletedAt))).for('key share');
+      const [task] = await tx
+        .select({ projectId: tasks.projectId, title: tasks.title, assigneeId: tasks.assigneeId }).from(tasks)
+        .where(and(eq(tasks.id, id), isNull(tasks.deletedAt))).for('key share');
       if (!task) throw notFound();
       const { role } = await projectAccess(tx, user, task.projectId, 'edit');
       const [row] = await tx.insert(comments).values({ taskId: id, authorId: user.id, body: body.body }).returning();
-      return toComment(user, role, row!, user.name);
+      return { comment: toComment(user, role, row!, user.name), task };
     });
+    // 업무를 맡은 사람의 기기에 알린다. 자기 업무에 자기가 쓴 댓글은 알리지 않는다.
+    if (task.assigneeId && task.assigneeId !== user.id) {
+      this.push.notify(task.assigneeId, task.projectId, { title: `${user.name} 님이 댓글을 달았습니다`, body: `${task.title}: ${comment.body}`, url: `/tasks/${id}` });
+    }
+    return comment;
   }
 
   @Patch('comments/:id')

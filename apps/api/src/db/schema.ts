@@ -19,6 +19,8 @@ export const users = pgTable('users', {
   lastProjectId: uuid('last_project_id'),
   // 새 소식을 어디까지 확인했는지. 이 번호 뒤에 생긴 이력이 새 소식이다.
   seenActivityId: bigint('seen_activity_id', { mode: 'number' }).notNull().default(0),
+  // 마감 전날 푸시 알림을 마지막으로 처리한 날(한국 시간). 서버를 다시 켜도 같은 날 두 번 보내지 않게 한다.
+  duePushedOn: date('due_pushed_on', { mode: 'string' }),
   deactivatedAt: time('deactivated_at'),
   createdAt: createdAt(),
 });
@@ -30,6 +32,26 @@ export const sessions = pgTable('sessions', {
   expiresAt: time('expires_at').notNull(),
   createdAt: createdAt(),
 }, (t) => [index().on(t.userId)]);
+
+/** 푸시 알림에 서명하는 키. 처음 쓸 때 한 번 만들어 그대로 쓴다. 바뀌면 기기의 구독을 모두 다시 받아야 한다. */
+export const pushKeys = pgTable('push_keys', {
+  // 한 줄만 둔다.
+  id: boolean('id').primaryKey().default(true),
+  publicKey: text('public_key').notNull(),
+  privateKey: text('private_key').notNull(),
+  createdAt: createdAt(),
+}, (t) => [check('push_keys_single', sql`${t.id}`)]);
+
+/** 푸시 알림을 받기로 한 기기. 로그인(세션)에 매여 있어, 로그아웃하거나 세션이 끊기면 함께 지워진다. */
+export const pushSubscriptions = pgTable('push_subscriptions', {
+  id: id(),
+  sessionId: uuid('session_id').notNull().unique().references(() => sessions.id, { onDelete: 'cascade' }),
+  // 주소를 아는 사람은 이 기기에 알림을 보낼 수 있다. 응답과 로그에 넣지 않는다.
+  endpoint: text('endpoint').notNull().unique(),
+  p256dh: text('p256dh').notNull(),
+  auth: text('auth').notNull(),
+  createdAt: createdAt(),
+});
 
 export const accountLinks = pgTable('account_links', {
   id: id(),
