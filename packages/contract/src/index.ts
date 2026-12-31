@@ -3,7 +3,8 @@ import { z } from 'zod';
 const required = (label: string, max: number) =>
   z.string({ error: `${label} 입력하세요.` }).trim().min(1, `${label} 입력하세요.`).max(max, `${max}자까지 입력할 수 있습니다.`);
 const uuid = z.uuid('잘못된 값입니다.');
-const date = z.iso.date('날짜 형식이 올바르지 않습니다.');
+// DB에는 0년이 없어 0000년은 받지 않는다.
+const date = z.iso.date('날짜 형식이 올바르지 않습니다.').refine((value) => !value.startsWith('0000'), '날짜 형식이 올바르지 않습니다.');
 const password = z.string({ error: '비밀번호를 입력하세요.' }).min(10, '비밀번호는 10자 이상이어야 합니다.').max(200, '200자까지 입력할 수 있습니다.');
 
 export const loginIdSchema = z
@@ -98,6 +99,16 @@ export const taskQuery = z.object({
   done: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   /** 휴지통. 프로젝트 관리자만 볼 수 있고 projectId가 있어야 한다. */
   deleted: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+  cursor: z.string().max(500).optional(),
+});
+/** 볼 수 있는 모든 프로젝트에서 업무를 찾는 조건. 최근에 등록한 순으로 주고, 휴지통의 업무는 찾지 않는다. */
+export const searchQuery = z.object({
+  /** 제목이나 설명에 든 글자. 띄어 쓴 낱말은 모두 들어 있어야 한다. 비우면 조건에 맞는 업무를 모두 준다. */
+  q: z.string().trim().max(100, '100자까지 입력할 수 있습니다.').refine((value) => !value.includes('\u0000'), '쓸 수 없는 글자가 들어 있습니다.').optional(),
+  projectId: uuid.optional(),
+  ...boardFilter,
+  /** open은 남은 업무, done은 완료한 업무. 비우면 둘 다 준다. */
+  state: z.enum(['open', 'done']).optional(),
   cursor: z.string().max(500).optional(),
 });
 export const cursorQuery = z.object({ cursor: z.string().max(500).optional() });

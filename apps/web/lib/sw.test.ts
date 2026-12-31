@@ -90,9 +90,9 @@ test('임시공휴일도 저장해 오프라인 달력에서 보인다', async (
   expect(sw.saved()).toEqual(['/api/holidays']);
 });
 
-test('링크, 멤버 관리, Slack 연결, 로그인 화면은 저장하지 않는다', async () => {
+test('링크, 멤버 관리, Slack 연결, 검색 결과, 로그인 화면은 저장하지 않는다', async () => {
   sw.server = () => Response.json({});
-  for (const path of ['/api/links/token', '/api/invites', '/api/users', '/api/activities', '/api/health', '/api/projects/1/slack']) expect(await sw.request(path)).toBeUndefined();
+  for (const path of ['/api/links/token', '/api/invites', '/api/users', '/api/activities', '/api/health', '/api/projects/1/slack', '/api/tasks/search?q=%EB%B0%B0%ED%8F%AC']) expect(await sw.request(path)).toBeUndefined();
   for (const path of ['/links/token', '/login', '/password']) await sw.visit(path);
   expect(sw.saved()).toEqual([]);
 });
@@ -136,6 +136,13 @@ test('열어 본 화면은 쓰는 파일까지 저장하고, 주소의 조건이
   const missing = await sw.request('/projects/2', 'GET', 'navigate');
   expect(missing!.status).toBe(503);
   expect(await missing!.text()).toContain('저장된 화면이 없습니다');
+});
+
+test('검색 화면은 저장해 오프라인에서도 열린다', async () => {
+  sw.server = (path) => new Response(path);
+  await sw.visit('/search');
+  sw.server = offline;
+  expect((await sw.request('/search?q=a', 'GET', 'navigate'))!.status).toBe(200);
 });
 
 test('저장한 조회가 300개를 넘으면 오래된 것부터 지운다', async () => {

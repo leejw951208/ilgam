@@ -13,6 +13,7 @@ import { useMe } from '@/lib/queries';
 const TABS = [
   { href: '/', label: '내 업무', match: (path: string) => path === '/' },
   { href: '/projects', label: '프로젝트', match: (path: string) => path.startsWith('/projects') },
+  { href: '/search', label: '검색', match: (path: string) => path.startsWith('/search') },
   { href: '/settings', label: '설정', match: (path: string) => path.startsWith('/settings') },
 ];
 
@@ -29,7 +30,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   }
   // 업무 목록은 넓게, 글과 입력 칸이 있는 화면은 읽기 좋은 너비로 둔다.
   const board = /^\/projects\/[^/]+$/.test(path);
-  const width = board ? 'md:pt-0 md:pb-0' : path === '/' ? 'max-w-[1536px] md:pt-0 md:pb-12' : 'max-w-3xl md:pt-[22px] md:pb-12';
+  const width = board ? 'md:pt-0 md:pb-0' : path === '/' || path === '/search' ? 'max-w-[1536px] md:pt-0 md:pb-12' : 'max-w-3xl md:pt-[22px] md:pb-12';
   return (
     <div className="md:grid md:grid-cols-[232px_minmax(0,1fr)]">
       <Suspense><Sidebar me={me} /></Suspense>

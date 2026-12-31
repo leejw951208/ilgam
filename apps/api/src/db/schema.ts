@@ -125,6 +125,10 @@ export const tasks = pgTable('tasks', {
   index().on(t.bundleId),
   check('tasks_deleted_pair', sql`(${t.deletedAt} is null) = (${t.deletedBy} is null)`),
   index().on(t.assigneeId, t.dueDate),
+  // 제목과 설명에 든 글자로 찾는다. gin_trgm_ops는 0010에서 켠 pg_trgm의 것이다.
+  index('tasks_search').using('gin', t.title.op('gin_trgm_ops'), t.description.op('gin_trgm_ops')),
+  // 검색 화면은 최근에 등록한 순으로 읽는다.
+  index().on(t.createdAt.desc().nullsFirst(), t.id.desc().nullsFirst()),
 ]);
 
 /** 관리자가 추가한 임시공휴일 */

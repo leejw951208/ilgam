@@ -1,5 +1,5 @@
 import {
-  type Activity, type Change, createTaskBody, type CreateTaskBody, cursorQuery, type Page, type StatusKind, type Task, taskQuery,
+  type Activity, type Change, createTaskBody, type CreateTaskBody, cursorQuery, type Page, searchQuery, type StatusKind, type Task, taskQuery,
   updateTaskBody, type UpdateTaskBody,
 } from '@ilgam/contract';
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query } from '@nestjs/common';
@@ -14,7 +14,7 @@ import { DB, type Db, type Executor, type Tx } from '../db/db.js';
 import { activityLogs, bundles, projectMembers, projects, projectStatuses, projectTypes, tasks, users } from '../db/schema.js';
 import { canEdit, canManage, lockProject, projectAccess } from '../projects/access.js';
 import { plain, SlackService } from '../projects/slack.service.js';
-import { findTask, listTasks } from './task-query.js';
+import { findTask, listTasks, searchTasks } from './task-query.js';
 
 /** 현황판에서 이웃한 카드 사이에 두는 자리 값의 간격 */
 export const ORDER_GAP = 1000;
@@ -100,6 +100,13 @@ export class TasksController {
       .where(and(eq(projectStatuses.projectId, query.projectId), eq(projectStatuses.id, columnId)));
     if (!column) throw invalid({ column: '이 프로젝트에 없는 상태입니다.' });
     return listTasks(this.db, user, { ...rest, column });
+  }
+
+  /** 볼 수 있는 모든 프로젝트에서 찾는다. 프로젝트를 고르면 그 안에서만 찾는다. */
+  @Get('search')
+  async search(@User() user: CurrentUser, @Query(new ZodPipe(searchQuery)) query: z.output<typeof searchQuery>): Promise<Page<Task>> {
+    if (query.projectId) await projectAccess(this.db, user, query.projectId);
+    return searchTasks(this.db, user, query);
   }
 
   @Post()
