@@ -3,7 +3,7 @@ import { and, eq, gt, isNull, ne } from 'drizzle-orm';
 import type { Response } from 'express';
 import { CONFIG, type Config } from '../config.js';
 import { DB, type Db, type Executor } from '../db/db.js';
-import { sessions, users } from '../db/schema.js';
+import { apiTokens, sessions, users } from '../db/schema.js';
 import { hashToken, newToken } from './secrets.js';
 
 export const SESSION_COOKIE = 'ilgam_session';
@@ -17,6 +17,7 @@ export interface CurrentUser {
   isAdmin: boolean;
   mustChangePassword: boolean;
   lastProjectId: string | null;
+  /** 브라우저 로그인의 세션. 개인 토큰으로 온 요청에는 없다(빈 문자열). */
   sessionId: string;
 }
 
@@ -66,6 +67,8 @@ export class SessionService {
   }
 }
 
+/** 그 사람의 로그인을 모두 끊는다. 개인 토큰도 함께 끊는다. exceptSessionId는 지금 쓰는 브라우저의 로그인이라 남긴다. */
 export async function endSessions(db: Executor, userId: string, exceptSessionId?: string): Promise<void> {
   await db.delete(sessions).where(and(eq(sessions.userId, userId), exceptSessionId ? ne(sessions.id, exceptSessionId) : undefined));
+  await db.delete(apiTokens).where(eq(apiTokens.userId, userId));
 }

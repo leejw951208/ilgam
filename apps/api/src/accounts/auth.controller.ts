@@ -10,7 +10,7 @@ import { ApiError, invalid } from '../common/errors.js';
 import { ZodPipe } from '../common/pipes.js';
 import { DB, type Db } from '../db/db.js';
 import { users } from '../db/schema.js';
-import { BeforePasswordChange, Public, User } from './auth.guard.js';
+import { BeforePasswordChange, Public, TokenAllowed, User } from './auth.guard.js';
 import { LoginLimiter } from './login-limiter.js';
 import { type CurrentUser, endSessions, SessionService } from './sessions.js';
 
@@ -70,6 +70,7 @@ export class AuthController {
     await this.sessions.end(user.sessionId, res);
   }
 
+  @TokenAllowed()
   @BeforePasswordChange()
   @Get('me')
   me(@User() user: CurrentUser): Me {

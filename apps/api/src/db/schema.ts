@@ -56,6 +56,19 @@ export const pushSubscriptions = pgTable('push_subscriptions', {
   createdAt: createdAt(),
 });
 
+/**
+ * 브라우저 밖(MCP 등)에서 쓰는 개인 토큰. 토큰 값이 아니라 해시만 둔다.
+ * 비밀번호를 바꾸거나 재설정하면 세션과 함께 지운다.
+ */
+export const apiTokens = pgTable('api_tokens', {
+  id: id(),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  name: text('name').notNull(),
+  tokenHash: text('token_hash').notNull().unique(),
+  lastUsedAt: time('last_used_at'),
+  createdAt: createdAt(),
+}, (t) => [index().on(t.userId)]);
+
 export const accountLinks = pgTable('account_links', {
   id: id(),
   kind: text('kind').$type<'invite' | 'reset'>().notNull(),

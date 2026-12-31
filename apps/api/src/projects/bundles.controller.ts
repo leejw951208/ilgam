@@ -3,7 +3,7 @@ import {
 } from '@ilgam/contract';
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post } from '@nestjs/common';
 import { and, asc, count, eq, isNull } from 'drizzle-orm';
-import { User } from '../accounts/auth.guard.js';
+import { TokenAllowed, User } from '../accounts/auth.guard.js';
 import type { CurrentUser } from '../accounts/sessions.js';
 import { record, recordMany } from '../common/activity.js';
 import { invalid, notFound } from '../common/errors.js';
@@ -39,6 +39,7 @@ async function countByBundle(db: Executor, projectId: string, bundleId?: string)
 export class BundlesController {
   constructor(@Inject(DB) private readonly db: Db) {}
 
+  @TokenAllowed()
   @Get()
   async list(@User() user: CurrentUser, @Param('projectId', IdPipe) projectId: string): Promise<BundleList> {
     await projectAccess(this.db, user, projectId);

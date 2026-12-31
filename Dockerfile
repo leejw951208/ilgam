@@ -6,6 +6,7 @@ COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
 COPY packages/contract/package.json packages/contract/
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
+COPY apps/mcp/package.json apps/mcp/
 RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm --filter @ilgam/contract build

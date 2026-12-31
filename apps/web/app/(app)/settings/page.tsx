@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { ActivityList } from '@/components/activity-list';
+import { ApiTokens } from '@/components/api-tokens';
 import { DateField } from '@/components/date-field';
 import { MemberProjects } from '@/components/member-projects';
 import { PushSettings } from '@/components/push-settings';
@@ -23,6 +24,7 @@ export default function SettingsPage() {
       <h1 className="title">설정</h1>
       <Account me={me} />
       <PushSettings me={me} />
+      <ApiTokens />
       {me.isAdmin && (
         <>
           <Invites />
