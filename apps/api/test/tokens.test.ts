@@ -87,13 +87,31 @@ describe('토큰으로 부르기', () => {
     // 마지막으로 쓴 때가 남는다.
     expect(((await hana.client.get('/tokens').expect(200)).body.items as ApiToken[])[0]!.lastUsedAt).not.toBeNull();
   });
-  it('삭제, 설정, 계정, 토큰 관리는 토큰으로 할 수 없다', async () => {
+  it('휴지통으로 옮길 수는 있지만, 되돌리거나 완전히 지울 수는 없다', async () => {
+    const { token, id } = await make(hana.client, '휴지통 확인');
+    const api = withToken(token);
+    const task: Task = (await api.post('/tasks', { title: '휴지통으로 갈 업무', projectId: a.id }).expect(201)).body;
+    await api.delete(`/tasks/${task.id}`).expect(204);
+    await api.get(`/tasks/${task.id}`).expect(404);
+    await api.delete(`/tasks/${task.id}`).expect(404);
+    expect((await api.post(`/tasks/${task.id}/restore`).expect(403)).body.message).toContain('개인 토큰');
+    expect((await api.delete(`/tasks/${task.id}/permanent`).expect(403)).body.message).toContain('개인 토큰');
+    // 지운 사람은 화면에서 바로 되돌릴 수 있고, 이력에 누가 지웠는지 남는다.
+    expect((await hana.client.post(`/tasks/${task.id}/restore`).expect(200)).body.title).toBe('휴지통으로 갈 업무');
+    const log = (await hana.client.get(`/tasks/${task.id}/activities`).expect(200)).body.items.map((x: { action: string; actor: { id: string } }) => [x.action, x.actor.id]);
+    expect(log.slice(0, 2)).toEqual([['task.restored', hana.id], ['task.deleted', hana.id]]);
+    // 속하지 않은 전체 공개 프로젝트의 업무는 옮기지 못한다.
+    const other: Task = (await admin.post('/tasks', { title: '남의 업무', projectId: open.id }).expect(201)).body;
+    await api.delete(`/tasks/${other.id}`).expect(403);
+    await hana.client.delete(`/tokens/${id}`).expect(204);
+  });
+  it('완전 삭제, 설정, 계정, 토큰 관리는 토큰으로 할 수 없다', async () => {
     const { token, id } = await make(admin, '관리자 토큰');
     const api = withToken(token);
     const task: Task = (await api.post('/tasks', { title: '지워지면 안 됨', projectId: a.id }).expect(201)).body;
     const comment = (await api.post(`/tasks/${task.id}/comments`, { body: '댓글' }).expect(201)).body;
     const denied = [
-      api.delete(`/tasks/${task.id}`), api.delete(`/comments/${comment.id}`), api.patch(`/comments/${comment.id}`, { body: 'x' }),
+      api.delete(`/comments/${comment.id}`), api.patch(`/comments/${comment.id}`, { body: 'x' }),
       api.post(`/tasks/${task.id}/restore`), api.delete(`/tasks/${task.id}/permanent`), api.get(`/tasks/${task.id}/files`),
       api.post('/projects', { name: 'x' }), api.patch(`/projects/${a.id}`, { name: 'x' }), api.delete(`/projects/${a.id}`), api.get('/projects/archived'),
       api.put(`/projects/${a.id}/members/${hana.id}`, { role: 'manager' }), api.post(`/projects/${a.id}/bundles`, { name: 'x' }),
@@ -133,8 +151,9 @@ describe('토큰으로 부르기', () => {
   it('쿠키와 토큰을 함께 보내면 토큰으로 보고, 토큰이 할 수 없는 일은 막는다', async () => {
     const { token, id } = await make(hana.client, '쿠키와 함께');
     const task: Task = (await hana.client.post('/tasks', { title: '쿠키로 등록', projectId: a.id }).expect(201)).body;
-    const res = await hana.client.delete(`/tasks/${task.id}`).set('Authorization', `Bearer ${token}`).expect(403);
+    const res = await hana.client.patch('/me', { name: '바뀌면 안 됨' }).set('Authorization', `Bearer ${token}`).expect(403);
     expect(res.body.message).toContain('개인 토큰');
+    expect((await hana.client.get('/me').expect(200)).body.name).not.toBe('바뀌면 안 됨');
     await hana.client.delete(`/tasks/${task.id}`).expect(204);
     await hana.client.delete(`/tokens/${id}`).expect(204);
   });

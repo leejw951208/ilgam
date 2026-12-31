@@ -22741,7 +22741,7 @@ async function reply(work) {
 var id = (what) => uuid2().describe(what);
 var READ = { readOnlyHint: true, openWorldHint: false };
 var WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
-var server = new McpServer({ name: "ilgam", version: "0.1.0" });
+var server = new McpServer({ name: "ilgam", version: "0.2.0" });
 server.registerTool("whoami", {
   title: "\uB0B4 \uACC4\uC815",
   description: '\uC774 \uD1A0\uD070\uC758 \uC8FC\uC778\uC774 \uB204\uAD6C\uC778\uC9C0 \uBCF8\uB2E4. \uB2F4\uB2F9\uC790\uB97C "\uB098"\uB85C \uC815\uD558\uB824\uBA74 \uC5EC\uAE30\uC11C \uBC1B\uC740 id\uB97C \uC4F4\uB2E4.',
@@ -22853,5 +22853,15 @@ server.registerTool("add_comment", {
 }, ({ taskId, body }) => reply(async () => {
   const comment = await api(`/tasks/${taskId}/comments`, "POST", { body });
   return { id: comment.id, body: comment.body, createdAt: comment.createdAt, url: `${base}/tasks/${taskId}` };
+}));
+server.registerTool("trash_task", {
+  title: "\uC5C5\uBB34\uB97C \uD734\uC9C0\uD1B5\uC73C\uB85C",
+  description: "\uC5C5\uBB34\uB97C \uD734\uC9C0\uD1B5\uC73C\uB85C \uC62E\uAE34\uB2E4. \uC644\uC804\uD788 \uC9C0\uC6B0\uB294 \uAC83\uC774 \uC544\uB2C8\uB2E4. \uB418\uB3CC\uB9AC\uAE30\uC640 \uC644\uC804 \uC0AD\uC81C\uB294 \uC77C\uAC10 \uD654\uBA74\uC758 \uD504\uB85C\uC81D\uD2B8 \uC124\uC815 > \uD734\uC9C0\uD1B5\uC5D0\uC11C \uD55C\uB2E4. \uC0AC\uC6A9\uC790\uAC00 \uC9C0\uC6B0\uB77C\uACE0 \uD55C \uC5C5\uBB34\uB9CC \uC62E\uAE34\uB2E4.",
+  inputSchema: object({ taskId: id("\uC5C5\uBB34 id") }),
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }
+}, ({ taskId }) => reply(async () => {
+  const task = await api(`/tasks/${taskId}`);
+  await api(`/tasks/${taskId}`, "DELETE");
+  return { trashed: { id: task.id, title: task.title, project: task.project.name }, restore: `${base}/projects/${task.project.id}/settings` };
 }));
 await server.connect(new StdioServerTransport());

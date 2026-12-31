@@ -255,7 +255,8 @@ export class TasksController {
     ].join('\n'));
   }
 
-  /** 휴지통으로 옮긴다. */
+  /** 휴지통으로 옮긴다. 되돌릴 수 있는 삭제라 개인 토큰으로도 할 수 있다. 되돌리기와 완전 삭제는 화면에서만 한다. */
+  @TokenAllowed()
   @Delete(':id')
   @HttpCode(204)
   async remove(@User() user: CurrentUser, @Param('id', IdPipe) id: string): Promise<void> {

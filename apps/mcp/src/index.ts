@@ -70,7 +70,7 @@ const id = (what: string) => z.uuid().describe(what);
 const READ = { readOnlyHint: true, openWorldHint: false } as const;
 const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const;
 
-const server = new McpServer({ name: 'ilgam', version: '0.1.0' });
+const server = new McpServer({ name: 'ilgam', version: '0.2.0' });
 
 server.registerTool('whoami', {
   title: '내 계정', description: '이 토큰의 주인이 누구인지 본다. 담당자를 "나"로 정하려면 여기서 받은 id를 쓴다.', inputSchema: z.object({}), annotations: READ,
@@ -166,6 +166,16 @@ server.registerTool('add_comment', {
 }, ({ taskId, body }) => reply(async () => {
   const comment = await api<Comment>(`/tasks/${taskId}/comments`, 'POST', { body });
   return { id: comment.id, body: comment.body, createdAt: comment.createdAt, url: `${base}/tasks/${taskId}` };
+}));
+
+server.registerTool('trash_task', {
+  title: '업무를 휴지통으로', description: '업무를 휴지통으로 옮긴다. 완전히 지우는 것이 아니다. 되돌리기와 완전 삭제는 일감 화면의 프로젝트 설정 > 휴지통에서 한다. 사용자가 지우라고 한 업무만 옮긴다.',
+  inputSchema: z.object({ taskId: id('업무 id') }), annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+}, ({ taskId }) => reply(async () => {
+  // 무엇을 옮겼는지 알려 주려고 먼저 읽는다.
+  const task = await api<Task>(`/tasks/${taskId}`);
+  await api<void>(`/tasks/${taskId}`, 'DELETE');
+  return { trashed: { id: task.id, title: task.title, project: task.project.name }, restore: `${base}/projects/${task.project.id}/settings` };
 }));
 
 await server.connect(new StdioServerTransport());

@@ -28,7 +28,7 @@ export function ApiTokens() {
       <h2 className="heading mb-1.5">개인 토큰</h2>
       <div className="panel flex flex-col gap-3 p-4">
         <p className="text-muted">
-          Claude Code 같은 도구가 내 이름으로 일감을 쓰게 할 때 넣는 값입니다. 업무를 보고, 등록하고, 고치고, 댓글을 달 수 있습니다. 삭제와 설정은 할 수 없습니다.
+          Claude Code 같은 도구가 내 이름으로 일감을 쓰게 할 때 넣는 값입니다. 업무를 보고, 등록하고, 고치고, 댓글을 달고, 휴지통으로 옮길 수 있습니다. 완전 삭제와 설정은 할 수 없습니다.
           비밀번호를 바꾸면 토큰도 모두 끊깁니다.
         </p>
         <Loadable query={tokens}>
