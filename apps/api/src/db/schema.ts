@@ -1,7 +1,7 @@
 import type { Change, Role, StatusKind, TypeKind } from '@ilgam/contract';
 import { sql } from 'drizzle-orm';
 import {
-  bigint, boolean, check, date, doublePrecision, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid,
+  bigint, boolean, check, customType, date, doublePrecision, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid,
 } from 'drizzle-orm/pg-core';
 
 const id = () => uuid('id').primaryKey().defaultRandom();
@@ -165,6 +165,25 @@ export const comments = pgTable('comments', {
 }, (t) => [
   // 업무의 댓글을 최근에 쓴 순으로 읽고, 업무마다 몇 개인지 센다.
   index().on(t.taskId, t.createdAt.desc().nullsFirst(), t.id.desc().nullsFirst()),
+]);
+
+const bytes = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
+
+/**
+ * 업무에 붙인 파일. 내용을 DB에 함께 둬서 백업 명령 하나에 파일까지 들어간다. 업무를 완전히 지우면 함께 지워진다.
+ * content는 크다. 목록을 읽을 때는 고르지 않는다.
+ */
+export const taskFiles = pgTable('task_files', {
+  id: id(),
+  taskId: uuid('task_id').notNull().references(() => tasks.id, { onDelete: 'cascade' }),
+  uploaderId: uuid('uploader_id').notNull().references(() => users.id),
+  name: text('name').notNull(),
+  size: integer('size').notNull(),
+  content: bytes('content').notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  // 업무의 파일을 올린 순으로 읽고, 업무마다 몇 개인지 센다.
+  index().on(t.taskId, t.createdAt, t.id),
 ]);
 
 /** 관리자가 추가한 임시공휴일 */

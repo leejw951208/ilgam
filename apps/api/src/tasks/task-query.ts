@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { CurrentUser } from '../accounts/sessions.js';
 import { badCursor, cursorTime, decodeCursor, encodeCursor, notYearZero, PAGE_SIZE } from '../common/cursor.js';
 import type { Executor } from '../db/db.js';
-import { bundles, comments, projectMembers, projects, projectStatuses, projectTypes, tasks, users } from '../db/schema.js';
+import { bundles, comments, taskFiles, projectMembers, projects, projectStatuses, projectTypes, tasks, users } from '../db/schema.js';
 
 const myMembership = alias(projectMembers, 'my_membership');
 const assigneeMembership = alias(projectMembers, 'assignee_membership');
@@ -24,6 +24,7 @@ function select(db: Executor, user: CurrentUser) {
       deleterName: deleter.name,
       myRole: myMembership.role,
       commentCount: sql<number>`(select count(*)::int from ${comments} where ${comments.taskId} = ${tasks.id})`,
+      fileCount: sql<number>`(select count(*)::int from ${taskFiles} where ${taskFiles.taskId} = ${tasks.id})`,
     })
     .from(tasks)
     .innerJoin(projects, eq(projects.id, tasks.projectId))
@@ -41,7 +42,7 @@ type Row = Awaited<ReturnType<typeof select>>[number];
 
 const visible = (user: CurrentUser) => (user.isAdmin ? undefined : or(isNotNull(myMembership.role), eq(projects.isPublic, true)));
 
-const toTask = (user: CurrentUser, { task, project, type, status, bundleName, assigneeName, assigneeRole, deleterName, myRole, commentCount }: Row): Task => ({
+const toTask = (user: CurrentUser, { task, project, type, status, bundleName, assigneeName, assigneeRole, deleterName, myRole, commentCount, fileCount }: Row): Task => ({
   id: task.id,
   title: task.title,
   description: task.description,
@@ -59,6 +60,7 @@ const toTask = (user: CurrentUser, { task, project, type, status, bundleName, as
   deletedAt: task.deletedAt?.toISOString() ?? null,
   deletedBy: task.deletedBy ? { id: task.deletedBy, name: deleterName! } : null,
   commentCount,
+  fileCount,
   canEdit: user.isAdmin || myRole !== null,
 });
 

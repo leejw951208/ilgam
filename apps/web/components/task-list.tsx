@@ -47,6 +47,7 @@ export function TaskRow({ task, show, today }: { task: Task; show: Show; today: 
       >
         {task.title}
         {task.commentCount > 0 && <span className="ml-2 text-[13px] font-medium whitespace-nowrap text-muted">댓글 {task.commentCount}</span>}
+        {task.fileCount > 0 && <span className="ml-2 text-[13px] font-medium whitespace-nowrap text-muted">파일 {task.fileCount}</span>}
       </Link>
       <div className="row-start-2 mt-1 flex flex-wrap gap-x-3 text-sm text-muted @2xl:contents">
         <TypeLabel name={task.type.name} />

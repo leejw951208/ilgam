@@ -23,6 +23,7 @@ import { PUSH_SEND, type PushSend, sendPush } from './push/push-send.js';
 import { PushController } from './push/push.controller.js';
 import { PushService } from './push/push.service.js';
 import { CommentsController } from './tasks/comments.controller.js';
+import { FilesController } from './tasks/files.controller.js';
 import { TasksController } from './tasks/tasks.controller.js';
 
 @Module({})
@@ -32,7 +33,7 @@ export class AppModule implements OnApplicationShutdown {
   static register(config: Config, send: SlackSend, push: PushSend): DynamicModule {
     return {
       module: AppModule,
-      controllers: [AuthController, UsersController, ProjectsController, BundlesController, OptionsController, SlackController, NewsController, TasksController, CommentsController, HolidaysController, PushController],
+      controllers: [AuthController, UsersController, ProjectsController, BundlesController, OptionsController, SlackController, NewsController, TasksController, CommentsController, FilesController, HolidaysController, PushController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DB, useFactory: () => openDb(config.databaseUrl) },

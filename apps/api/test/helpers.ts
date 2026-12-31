@@ -51,6 +51,18 @@ export class Client {
   put(path: string, body: object = {}) { return this.agent.put('/api' + path).set('Origin', ORIGIN).send(body); }
   patch(path: string, body: object = {}) { return this.agent.patch('/api' + path).set('Origin', ORIGIN).send(body); }
   delete(path: string) { return this.agent.delete('/api' + path).set('Origin', ORIGIN); }
+  /** 파일 내용을 본문에 그대로 실어 올린다. */
+  upload(path: string, content: Buffer | string, type = 'application/octet-stream') {
+    return this.agent.post('/api' + path).set('Origin', ORIGIN).set('Content-Type', type).send(content);
+  }
+  /** 내려받은 내용을 글자로 바꾸지 않고 그대로 받는다. */
+  download(path: string) {
+    return this.agent.get('/api' + path).buffer(true).parse((res, done) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (chunk: Buffer) => chunks.push(chunk));
+      res.on('end', () => done(null, Buffer.concat(chunks)));
+    });
+  }
   login(loginId: string, password: string) { return this.post('/auth/login', { loginId, password }); }
 }
 
