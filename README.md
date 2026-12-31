@@ -123,18 +123,14 @@ docker compose exec api node dist/cli.js reset-admin-password
 Claude Code에서 "내 업무 보여 줘", "이 버그를 일감에 등록해 줘"처럼 말로 일감을 쓸 수 있습니다. 업무를 보고, 등록하고, 고치고, 댓글을 답니다. 삭제와 설정은 할 수 없습니다.
 
 1. 일감의 설정 > 개인 토큰에서 토큰을 만들고 값을 복사합니다. 값은 만들 때 한 번만 보입니다.
-2. Claude Code를 쓰는 컴퓨터에 이 저장소를 받아 MCP 서버를 빌드합니다. Node.js 24 이상과 pnpm이 필요합니다.
+2. Claude Code를 쓰는 컴퓨터에 이 저장소를 받아 아래를 실행합니다. Node.js 24 이상과 pnpm이 필요합니다.
 
    ```sh
    pnpm install
-   pnpm --filter @ilgam/contract build && pnpm --filter @ilgam/mcp build
+   pnpm mcp:add https://ilgam.example.com
    ```
 
-3. Claude Code에 등록합니다. 주소와 토큰, 저장소 경로는 실제 값으로 바꿉니다.
-
-   ```sh
-   claude mcp add ilgam -e ILGAM_URL=https://ilgam.example.com -e ILGAM_TOKEN=ilgam_... -- node /path/to/ilgam/apps/mcp/dist/index.js
-   ```
+   토큰을 물어보면 복사한 값을 붙여 넣습니다. 주소를 적지 않으면 `http://localhost:3000`으로 등록합니다. 어느 폴더에서 Claude Code를 열어도 쓸 수 있게 등록되고, 토큰을 바꿀 때도 같은 명령을 다시 실행하면 됩니다.
 
 토큰은 그 사람의 권한 그대로 동작합니다. 쓰지 않는 토큰은 설정에서 끊으세요. 비밀번호를 바꾸면 토큰도 모두 끊깁니다.
 
