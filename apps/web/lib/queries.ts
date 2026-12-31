@@ -1,5 +1,5 @@
 import type {
-  Activity, ArchivedProject, BoardSummary, BundleList, Comment, TaskFile, Unread, CreateTaskBody, Holiday, Invite, Me, Page, ProjectDetail, ProjectSummary, Task, UpdateTaskBody, User,
+  Activity, ArchivedProject, BoardSummary, BundleList, UserProject, Comment, TaskFile, Unread, CreateTaskBody, Holiday, Invite, Me, Page, ProjectDetail, ProjectSummary, Task, UpdateTaskBody, User,
 } from '@ilgam/contract';
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
@@ -15,6 +15,10 @@ export const useProject = (id: string | undefined) =>
 /** 보관한 프로젝트. 관리자만 볼 수 있다. */
 export const useArchivedProjects = (enabled: boolean) =>
   useQuery({ queryKey: ['projects', 'archived'], queryFn: () => api<Page<ArchivedProject>>('/projects/archived'), select: (page) => page.items, enabled });
+
+/** 멤버 한 사람에게 지정된 프로젝트와 역할. 관리자만 볼 수 있다. */
+export const useUserProjects = (userId: string) =>
+  useQuery({ queryKey: ['users', userId, 'projects'], queryFn: () => api<Page<UserProject>>(`/users/${userId}/projects`), select: (page) => page.items });
 
 export const useUsers = (enabled: boolean) =>
   useQuery({ queryKey: ['users'], queryFn: () => api<Page<User>>('/users'), select: (page) => page.items, enabled });

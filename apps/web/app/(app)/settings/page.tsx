@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { ActivityList } from '@/components/activity-list';
 import { DateField } from '@/components/date-field';
+import { MemberProjects } from '@/components/member-projects';
 import { PushSettings } from '@/components/push-settings';
 import { ErrorText, Field, LinkBox, Loadable } from '@/components/ui';
 import { ApiError, api, fieldError } from '@/lib/api';
@@ -128,6 +129,8 @@ function Users({ me }: { me: Me }) {
   const users = useUsers(true);
   const reset = useSave((id: string) => api<LinkCreated>(`/users/${id}/reset-link`, 'POST'));
   const remove = useSave((id: string) => api<void>(`/users/${id}`, 'DELETE'), 'users', 'projects', 'tasks');
+  // 프로젝트와 역할을 펼쳐 둔 멤버
+  const [open, setOpen] = useState<string>();
   return (
     <section>
       <h2 className="heading mb-1.5">전체 멤버</h2>
@@ -137,6 +140,7 @@ function Users({ me }: { me: Me }) {
             <li key={u.id} className="px-3 py-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="min-w-0 flex-1">{u.name} <span className="text-sm text-muted">{u.loginId}{u.isAdmin ? ', 관리자' : ''}</span></span>
+                <button type="button" className="btn-text" aria-expanded={open === u.id} aria-label={`${u.name} 프로젝트와 역할`} onClick={() => setOpen(open === u.id ? undefined : u.id)}>프로젝트·역할</button>
                 {u.id !== me.id && (
                   <>
                     <button type="button" className="btn-text" aria-label={`${u.name} 비밀번호 재설정 링크`} disabled={reset.isPending} onClick={() => reset.mutate(u.id)}>재설정 링크</button>
@@ -149,6 +153,7 @@ function Users({ me }: { me: Me }) {
                   </>
                 )}
               </div>
+              {open === u.id && <MemberProjects user={u} />}
               {reset.data && reset.variables === u.id && (
                 <div className="mt-2"><LinkBox key={reset.data.url} url={reset.data.url} note={`이 링크는 지금만 볼 수 있습니다. 복사해서 ${u.name} 님에게 직접 보내세요. 24시간 동안 한 번 쓸 수 있습니다.`} /></div>
               )}
