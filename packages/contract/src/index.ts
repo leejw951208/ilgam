@@ -126,6 +126,12 @@ const pushKey = (min: number, max: number) => z.string().regex(new RegExp(`^[A-Z
 /** 브라우저가 만들어 준, 이 기기로 알림을 보내는 데 쓰는 값 */
 export const pushSubscriptionBody = z.object({ endpoint: pushEndpoint, keys: z.object({ p256dh: pushKey(80, 100), auth: pushKey(16, 40) }) });
 export const pushUnsubscribeBody = z.object({ endpoint: z.string().max(1000) });
+/** 올리는 파일의 이름. 내용은 요청 본문에 그대로 싣는다. 경로와 줄바꿈 같은 글자는 이름에 쓸 수 없다. */
+export const fileQuery = z.object({
+  // macOS는 한글 이름을 자모로 풀어서 보낸다. 다른 기기에서도 온전히 보이게 합쳐 둔다.
+  name: z.string({ error: '파일 이름이 없습니다.' }).transform((value) => value.normalize('NFC')).pipe(z.string().trim().min(1, '파일 이름이 없습니다.').max(200, '파일 이름은 200자까지입니다.')
+    .regex(/^[^\\/\p{Cc}]+$/u, '파일 이름에 쓸 수 없는 글자가 들어 있습니다.')),
+});
 export const commentBody = z.object({ body: required('댓글을', 5000) });
 export const cursorQuery = z.object({ cursor: z.string().max(500).optional() });
 
@@ -218,6 +224,8 @@ export interface Task {
   deletedBy: { id: string; name: string } | null;
   /** 달린 댓글 수 */
   commentCount: number;
+  /** 붙인 파일 수 */
+  fileCount: number;
   canEdit: boolean;
 }
 /** 업무에 단 댓글. 쓴 사람이 고치고 지우며, 프로젝트 관리자는 남의 댓글도 지울 수 있다. */
@@ -231,6 +239,19 @@ export interface Comment {
   canEdit: boolean;
   canDelete: boolean;
 }
+/** 업무에 붙인 파일. 내용은 /files/:id에서 내려받는다. */
+export interface TaskFile {
+  id: string;
+  name: string;
+  /** 바이트 */
+  size: number;
+  uploader: { id: string; name: string };
+  createdAt: string;
+  canDelete: boolean;
+}
+/** 파일 하나의 크기 한도(바이트)와 업무 하나에 붙일 수 있는 수 */
+export const FILE_MAX_BYTES = 10 * 1024 * 1024;
+export const FILES_PER_TASK = 20;
 /** 푸시 알림 구독에 쓰는 서버의 공개 키 */
 export interface PushKey { publicKey: string }
 /** 기기에 보내는 알림. url은 눌렀을 때 열 화면의 경로다. */

@@ -22,4 +22,16 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   return res.status === 204 ? (undefined as T) : res.json();
 }
 
+/** 파일 내용을 본문에 그대로 실어 올린다. path에 이름을 적는다. */
+export async function upload<T>(path: string, file: Blob): Promise<T> {
+  if (!navigator.onLine) throw new ApiError(0, { message: '오프라인에서는 올릴 수 없습니다. 연결된 뒤 다시 시도하세요.' });
+  // 파일 종류를 그대로 보내면 JSON 파일을 서버가 요청 값으로 읽어 버린다.
+  const res = await fetch(`/api${path}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file }).catch(() => {
+    setOffline(true);
+    throw new ApiError(0, {});
+  });
+  if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => (res.status === 413 ? { message: '파일이 너무 큽니다.' } : {})));
+  return res.json();
+}
+
 export const fieldError = (error: unknown, field: string) => (error instanceof ApiError ? error.body.fields?.[field] : undefined);
