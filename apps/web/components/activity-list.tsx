@@ -33,6 +33,8 @@ const ACTIONS: Record<string, string> = {
   'slack.connected': 'Slack 알림을 연결했습니다',
   'slack.changed': 'Slack 웹훅 주소를 바꿨습니다',
   'slack.removed': 'Slack 알림을 끊었습니다',
+  'token.created': '개인 토큰을 만들었습니다',
+  'token.deleted': '개인 토큰을 끊었습니다',
   'user.joined': '가입했습니다',
   'user.renamed': '이름을 바꿨습니다',
   'user.removed': '멤버를 내보냈습니다',

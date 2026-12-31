@@ -5,7 +5,7 @@ import {
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { and, asc, count, desc, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
-import { User } from '../accounts/auth.guard.js';
+import { TokenAllowed, User } from '../accounts/auth.guard.js';
 import type { CurrentUser } from '../accounts/sessions.js';
 import { listActivities, projectFeed, record } from '../common/activity.js';
 import { forbidden, notFound } from '../common/errors.js';
@@ -31,6 +31,7 @@ const summary = (user: CurrentUser, project: typeof projects.$inferSelect, role:
 export class ProjectsController {
   constructor(@Inject(DB) private readonly db: Db) {}
 
+  @TokenAllowed()
   @Get()
   async list(@User() user: CurrentUser): Promise<Page<ProjectSummary>> {
     const rows = await this.db
@@ -129,6 +130,7 @@ export class ProjectsController {
     return this.detail(user, id);
   }
 
+  @TokenAllowed()
   @Get(':id')
   async detail(@User() user: CurrentUser, @Param('id', IdPipe) id: string): Promise<ProjectDetail> {
     const { project, role } = await projectAccess(this.db, user, id);

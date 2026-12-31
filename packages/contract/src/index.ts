@@ -76,6 +76,7 @@ export const boardQuery = z.object(boardFilter);
 
 export const createTaskBody = z.object({
   title: required('제목을', 200),
+  description: free(20000).optional(),
   projectId: uuid.optional(),
   typeId: uuid.optional(),
   bundleId: uuid.nullable().optional(),
@@ -132,6 +133,8 @@ export const fileQuery = z.object({
   name: z.string({ error: '파일 이름이 없습니다.' }).transform((value) => value.normalize('NFC')).pipe(z.string().trim().min(1, '파일 이름이 없습니다.').max(200, '파일 이름은 200자까지입니다.')
     .regex(/^[^\\/\p{Cc}]+$/u, '파일 이름에 쓸 수 없는 글자가 들어 있습니다.')),
 });
+/** 브라우저 밖(MCP 등)에서 쓰는 개인 토큰의 이름. 어디에 쓰는 토큰인지 알아보려고 붙인다. */
+export const createTokenBody = z.object({ name: required('토큰 이름을', 30) });
 export const commentBody = z.object({ body: required('댓글을', 5000) });
 export const cursorQuery = z.object({ cursor: z.string().max(500).optional() });
 
@@ -256,6 +259,11 @@ export interface TaskFile {
 /** 파일 하나의 크기 한도(바이트)와 업무 하나에 붙일 수 있는 수 */
 export const FILE_MAX_BYTES = 10 * 1024 * 1024;
 export const FILES_PER_TASK = 20;
+/** 개인 토큰. 토큰 값은 만들 때 한 번만 보이고 다시 볼 수 없다. */
+export interface ApiToken { id: string; name: string; createdAt: string; lastUsedAt: string | null }
+export interface ApiTokenCreated extends ApiToken { token: string }
+/** 한 사람이 만들 수 있는 개인 토큰 수 */
+export const TOKENS_PER_USER = 10;
 /** 푸시 알림 구독에 쓰는 서버의 공개 키 */
 export interface PushKey { publicKey: string }
 /** 기기에 보내는 알림. url은 눌렀을 때 열 화면의 경로다. */

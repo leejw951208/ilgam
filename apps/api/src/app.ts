@@ -7,6 +7,8 @@ import { AuthGuard } from './accounts/auth.guard.js';
 import { LoginLimiter } from './accounts/login-limiter.js';
 import { SessionService } from './accounts/sessions.js';
 import { SetupService } from './accounts/setup.service.js';
+import { TokenService } from './accounts/token.service.js';
+import { TokensController } from './accounts/tokens.controller.js';
 import { UsersController } from './accounts/users.controller.js';
 import { ErrorFilter } from './common/errors.js';
 import { CONFIG, type Config } from './config.js';
@@ -33,7 +35,7 @@ export class AppModule implements OnApplicationShutdown {
   static register(config: Config, send: SlackSend, push: PushSend): DynamicModule {
     return {
       module: AppModule,
-      controllers: [AuthController, UsersController, ProjectsController, BundlesController, OptionsController, SlackController, NewsController, TasksController, CommentsController, FilesController, HolidaysController, PushController],
+      controllers: [AuthController, UsersController, TokensController, ProjectsController, BundlesController, OptionsController, SlackController, NewsController, TasksController, CommentsController, FilesController, HolidaysController, PushController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DB, useFactory: () => openDb(config.databaseUrl) },
@@ -42,6 +44,7 @@ export class AppModule implements OnApplicationShutdown {
         { provide: PUSH_SEND, useValue: push },
         PushService,
         SessionService,
+        TokenService,
         LoginLimiter,
         SetupService,
         { provide: APP_GUARD, useClass: AuthGuard },

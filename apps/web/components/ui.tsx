@@ -35,7 +35,7 @@ export function MoreButton({ query }: { query: { hasNextPage: boolean; isFetchin
 }
 
 /** 링크는 만들 때 한 번만 보인다. http로 접속하면 clipboard API가 없어서 직접 선택해 복사한다. */
-export function LinkBox({ url, note }: { url: string; note: string }) {
+export function LinkBox({ url, note, label = '링크' }: { url: string; note: string; label?: string }) {
   const input = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState(false);
   const copy = async () => {
@@ -47,7 +47,7 @@ export function LinkBox({ url, note }: { url: string; note: string }) {
     <div className="rounded-md bg-now-soft p-3">
       <p className="mb-2 text-sm">{note}</p>
       <div className="flex gap-2">
-        <input ref={input} readOnly value={url} aria-label="링크" className="field" onFocus={(e) => e.target.select()} />
+        <input ref={input} readOnly value={url} aria-label={label} className="field" onFocus={(e) => e.target.select()} />
         <button type="button" className="btn shrink-0" onClick={copy}>{copied ? '복사됨' : '복사'}</button>
       </div>
     </div>

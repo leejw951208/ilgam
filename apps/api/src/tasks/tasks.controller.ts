@@ -5,7 +5,7 @@ import {
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query } from '@nestjs/common';
 import { and, asc, desc, eq, isNotNull, isNull, min, ne, sql } from 'drizzle-orm';
 import type { z } from 'zod';
-import { User } from '../accounts/auth.guard.js';
+import { TokenAllowed, User } from '../accounts/auth.guard.js';
 import type { CurrentUser } from '../accounts/sessions.js';
 import { listActivities, record } from '../common/activity.js';
 import { ApiError, forbidden, invalid, notFound } from '../common/errors.js';
@@ -93,6 +93,7 @@ export class TasksController {
     @Inject(PushService) private readonly push: PushService,
   ) {}
 
+  @TokenAllowed()
   @Get()
   async list(@User() user: CurrentUser, @Query(new ZodPipe(taskQuery)) query: z.output<typeof taskQuery>): Promise<Page<Task>> {
     if (query.deleted && !query.projectId) throw invalid({ projectId: '휴지통은 프로젝트를 골라야 볼 수 있습니다.' });
@@ -108,12 +109,14 @@ export class TasksController {
   }
 
   /** 볼 수 있는 모든 프로젝트에서 찾는다. 프로젝트를 고르면 그 안에서만 찾는다. */
+  @TokenAllowed()
   @Get('search')
   async search(@User() user: CurrentUser, @Query(new ZodPipe(searchQuery)) query: z.output<typeof searchQuery>): Promise<Page<Task>> {
     if (query.projectId) await projectAccess(this.db, user, query.projectId);
     return searchTasks(this.db, user, query);
   }
 
+  @TokenAllowed()
   @Post()
   async create(@User() user: CurrentUser, @Body(new ZodPipe(createTaskBody)) body: CreateTaskBody): Promise<Task> {
     const id = await this.db.transaction(async (tx) => {
@@ -131,7 +134,7 @@ export class TasksController {
       const [task] = await tx
         .insert(tasks)
         .values({
-          projectId, title: body.title, typeId: type.id, statusId: todo!.id, boardOrder: await topOf(tx, projectId, todo!.id),
+          projectId, title: body.title, description: body.description, typeId: type.id, statusId: todo!.id, boardOrder: await topOf(tx, projectId, todo!.id),
           bundleId: body.bundleId, assigneeId, dueDate: body.dueDate, createdBy: user.id,
         })
         .returning();
@@ -146,6 +149,7 @@ export class TasksController {
     return task;
   }
 
+  @TokenAllowed()
   @Get(':id')
   async detail(@User() user: CurrentUser, @Param('id', IdPipe) id: string): Promise<Task> {
     const task = await findTask(this.db, user, id);
@@ -153,6 +157,7 @@ export class TasksController {
     return task;
   }
 
+  @TokenAllowed()
   @Patch(':id')
   async update(
     @User() user: CurrentUser, @Param('id', IdPipe) id: string, @Body(new ZodPipe(updateTaskBody)) body: UpdateTaskBody,
@@ -299,6 +304,7 @@ export class TasksController {
     });
   }
 
+  @TokenAllowed()
   @Get(':id/activities')
   async activities(
     @User() user: CurrentUser, @Param('id', IdPipe) id: string, @Query(new ZodPipe(cursorQuery)) query: { cursor?: string },

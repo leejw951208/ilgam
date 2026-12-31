@@ -1,5 +1,5 @@
 import type {
-  Activity, ArchivedProject, BoardSummary, BundleList, UserProject, Comment, TaskFile, Unread, CreateTaskBody, Holiday, Invite, Me, Page, ProjectDetail, ProjectSummary, Task, UpdateTaskBody, User,
+  Activity, ApiToken, ArchivedProject, BoardSummary, BundleList, UserProject, Comment, TaskFile, Unread, CreateTaskBody, Holiday, Invite, Me, Page, ProjectDetail, ProjectSummary, Task, UpdateTaskBody, User,
 } from '@ilgam/contract';
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
@@ -11,6 +11,9 @@ export const useProjects = () =>
 
 export const useProject = (id: string | undefined) =>
   useQuery({ queryKey: ['projects', id], queryFn: () => api<ProjectDetail>(`/projects/${id}`), enabled: !!id });
+
+/** 내가 만든 개인 토큰. 토큰 값은 들어 있지 않다. */
+export const useTokens = () => useQuery({ queryKey: ['tokens'], queryFn: () => api<Page<ApiToken>>('/tokens'), select: (page) => page.items });
 
 /** 보관한 프로젝트. 관리자만 볼 수 있다. */
 export const useArchivedProjects = (enabled: boolean) =>

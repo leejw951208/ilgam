@@ -2,7 +2,7 @@ import { type Comment, commentBody, type CommentBody, cursorQuery, type Page, ty
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query } from '@nestjs/common';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { User } from '../accounts/auth.guard.js';
+import { TokenAllowed, User } from '../accounts/auth.guard.js';
 import type { CurrentUser } from '../accounts/sessions.js';
 import { badCursor, cursorTime, decodeCursor, encodeCursor, PAGE_SIZE } from '../common/cursor.js';
 import { forbidden, notFound } from '../common/errors.js';
@@ -35,6 +35,7 @@ export class CommentsController {
   constructor(@Inject(DB) private readonly db: Db, @Inject(PushService) private readonly push: PushService) {}
 
   /** 최근에 쓴 것부터 준다. 휴지통에 있는 업무의 댓글은 볼 수 없다. */
+  @TokenAllowed()
   @Get('tasks/:id/comments')
   async list(
     @User() user: CurrentUser, @Param('id', IdPipe) id: string, @Query(new ZodPipe(cursorQuery)) query: { cursor?: string },
@@ -63,6 +64,7 @@ export class CommentsController {
     };
   }
 
+  @TokenAllowed()
   @Post('tasks/:id/comments')
   async create(@User() user: CurrentUser, @Param('id', IdPipe) id: string, @Body(new ZodPipe(commentBody)) body: CommentBody): Promise<Comment> {
     const { comment, task } = await this.db.transaction(async (tx) => {
