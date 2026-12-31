@@ -1,7 +1,7 @@
 import type { Change, Role, StatusKind, TypeKind } from '@ilgam/contract';
 import { sql } from 'drizzle-orm';
 import {
-  bigint, boolean, check, customType, date, doublePrecision, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid,
+  bigint, boolean, check, customType, date, doublePrecision, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid,
 } from 'drizzle-orm/pg-core';
 
 const id = () => uuid('id').primaryKey().defaultRandom();
@@ -23,7 +23,10 @@ export const users = pgTable('users', {
   duePushedOn: date('due_pushed_on', { mode: 'string' }),
   deactivatedAt: time('deactivated_at'),
   createdAt: createdAt(),
-});
+}, (t) => [
+  // 관리자는 설치할 때 만든 계정 하나뿐이다. 다른 계정이 관리자가 되지 못하게 DB에서 막는다.
+  uniqueIndex('users_single_admin').on(t.isAdmin).where(sql`${t.isAdmin}`),
+]);
 
 export const sessions = pgTable('sessions', {
   id: id(),

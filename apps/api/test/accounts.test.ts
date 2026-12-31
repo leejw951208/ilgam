@@ -211,6 +211,17 @@ describe('세션과 이력', () => {
     expect(items[0]).toMatchObject({ action: 'user.joined', actor: { name: '이름 viewer' } });
     expect(items.map((a: { action: string }) => a.action)).toContain('user.removed');
   });
+  it('관리자는 설치할 때 만든 계정 하나뿐이고, 다른 계정은 관리자가 될 수 없다', async () => {
+    const hana = await join(t.app, admin, 'onlymember');
+    expect((await hana.client.get('/me').expect(200)).body.isAdmin).toBe(false);
+    // 화면과 API에는 관리자로 올리는 길이 없다. DB를 직접 고쳐도 막힌다.
+    await expect(t.db.update(users).set({ isAdmin: true }).where(eq(users.id, hana.id))).rejects.toThrow();
+    await expect(t.db.insert(users).values({ loginId: 'second-admin', name: '둘째 관리자', passwordHash: 'x', isAdmin: true })).rejects.toThrow();
+    expect((await t.db.select({ loginId: users.loginId }).from(users).where(eq(users.isAdmin, true))).map((u) => u.loginId)).toEqual(['admin']);
+    await hana.client.patch('/me', { name: '이름만', isAdmin: true }).expect(200);
+    expect((await hana.client.get('/me').expect(200)).body.isAdmin).toBe(false);
+    await admin.delete(`/users/${hana.id}`).expect(204);
+  });
   it('이름을 바꾼다', async () => {
     expect((await admin.patch('/me', { name: ' 이진우 ' }).expect(200)).body.name).toBe('이진우');
   });
