@@ -2,7 +2,7 @@ import type { ProjectDetail, Task } from '@ilgam/contract';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { tasks } from '../src/db/schema.js';
-import { adminClient, type Client, join, startApp, type TestApp } from './helpers.js';
+import { adminClient, type Client, join, startApp, type TestApp, key } from './helpers.js';
 
 let t: TestApp;
 let admin: Client;
@@ -14,7 +14,7 @@ let a: ProjectDetail;
 beforeAll(async () => {
   t = await startApp();
   admin = await adminClient(t.app);
-  a = (await admin.post('/projects', { name: 'A' })).body;
+  a = (await admin.post('/projects', { key: key(), name: 'A' })).body;
   hana = await join(t.app, admin, 'hana', [a.id]);
   seo = await join(t.app, admin, 'seo', [a.id]);
   manager = await join(t.app, admin, 'manager', [a.id]);

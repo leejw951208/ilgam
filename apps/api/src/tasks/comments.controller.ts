@@ -70,16 +70,16 @@ export class CommentsController {
     const { comment, task } = await this.db.transaction(async (tx) => {
       // 쓰는 사이에 업무가 휴지통으로 가거나 완전히 지워지지 않게 업무를 잡는다.
       const [task] = await tx
-        .select({ projectId: tasks.projectId, title: tasks.title, assigneeId: tasks.assigneeId }).from(tasks)
+        .select({ projectId: tasks.projectId, number: tasks.number, title: tasks.title, assigneeId: tasks.assigneeId }).from(tasks)
         .where(and(eq(tasks.id, id), isNull(tasks.deletedAt))).for('key share');
       if (!task) throw notFound();
-      const { role } = await projectAccess(tx, user, task.projectId, 'edit');
+      const { role, project } = await projectAccess(tx, user, task.projectId, 'edit');
       const [row] = await tx.insert(comments).values({ taskId: id, authorId: user.id, body: body.body }).returning();
-      return { comment: toComment(user, role, row!, user.name), task };
+      return { comment: toComment(user, role, row!, user.name), task: { ...task, key: `${project.key}-${task.number}` } };
     });
     // 업무를 맡은 사람의 기기에 알린다. 자기 업무에 자기가 쓴 댓글은 알리지 않는다.
     if (task.assigneeId && task.assigneeId !== user.id) {
-      this.push.notify(task.assigneeId, task.projectId, { title: `${user.name} 님이 댓글을 달았습니다`, body: `${task.title}: ${comment.body}`, url: `/tasks/${id}` });
+      this.push.notify(task.assigneeId, task.projectId, { title: `${user.name} 님이 댓글을 달았습니다`, body: `${task.key} ${task.title}: ${comment.body}`, url: `/tasks/${id}` });
     }
     return comment;
   }

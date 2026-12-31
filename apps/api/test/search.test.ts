@@ -1,6 +1,6 @@
 import type { ProjectDetail, Task } from '@ilgam/contract';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { adminClient, Client, join, startApp, type TestApp } from './helpers.js';
+import { adminClient, Client, join, startApp, type TestApp, key } from './helpers.js';
 
 let t: TestApp;
 let admin: Client;
@@ -13,9 +13,9 @@ let open: ProjectDetail;
 beforeAll(async () => {
   t = await startApp();
   admin = await adminClient(t.app);
-  a = (await admin.post('/projects', { name: 'A' })).body;
-  b = (await admin.post('/projects', { name: 'B' })).body;
-  open = (await admin.post('/projects', { name: '공개', isPublic: true })).body;
+  a = (await admin.post('/projects', { key: key(), name: 'A' })).body;
+  b = (await admin.post('/projects', { key: key(), name: 'B' })).body;
+  open = (await admin.post('/projects', { key: key(), name: '공개', isPublic: true })).body;
   hana = await join(t.app, admin, 'hana', [a.id]);
   duri = await join(t.app, admin, 'duri', [a.id, b.id]);
 });
@@ -139,7 +139,7 @@ describe('거르기', () => {
 
 describe('나눠 읽기', () => {
   it('50건씩 빠짐없이, 겹치지 않게 읽는다', async () => {
-    const p: ProjectDetail = (await admin.post('/projects', { name: '많은 업무' })).body;
+    const p: ProjectDetail = (await admin.post('/projects', { key: key(), name: '많은 업무' })).body;
     for (let i = 0; i < 120; i += 1) await create({ title: `쪽 ${i}`, projectId: p.id }, admin);
     const seen: string[] = [];
     let cursor: string | null = null;

@@ -1,4 +1,4 @@
-import type { BoardSummary, Page, StatusKind, Task } from '@ilgam/contract';
+import { type BoardSummary, type Page, type StatusKind, type Task, TASK_KEY } from '@ilgam/contract';
 import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
@@ -15,7 +15,7 @@ function select(db: Executor, user: CurrentUser) {
   return db
     .select({
       task: tasks,
-      project: { id: projects.id, name: projects.name },
+      project: { id: projects.id, name: projects.name, key: projects.key },
       type: { id: projectTypes.id, name: projectTypes.name, kind: projectTypes.kind },
       status: { id: projectStatuses.id, name: projectStatuses.name, kind: projectStatuses.kind },
       bundleName: bundles.name,
@@ -45,6 +45,7 @@ const visible = (user: CurrentUser) => and(isNull(projects.archivedAt), user.isA
 
 const toTask = (user: CurrentUser, { task, project, type, status, bundleName, assigneeName, assigneeRole, deleterName, myRole, commentCount, fileCount }: Row): Task => ({
   id: task.id,
+  key: `${project.key}-${task.number}`,
   title: task.title,
   description: task.description,
   project,
@@ -65,9 +66,19 @@ const toTask = (user: CurrentUser, { task, project, type, status, bundleName, as
   canEdit: user.isAdmin || myRole !== null,
 });
 
-/** 휴지통에 있는 업무는 찾지 않는다. */
-export async function findTask(db: Executor, user: CurrentUser, id: string): Promise<Task | null> {
-  const [row] = await select(db, user).where(and(eq(tasks.id, id), visible(user), isNull(tasks.deletedAt)));
+/**
+ * 업무 번호(WEB-12)가 가리키는 업무를 고르는 조건. 번호 모양이 아니면 null. 키의 대소문자는 가리지 않는다.
+ * 번호를 먼저 id로 바꿔 업무의 id로 고른다. 그래야 검색에서 글자 조건과 or로 묶여도 글자 인덱스와 id 인덱스를 함께 쓴다.
+ */
+export function byTaskKey(ref: string): SQL | null {
+  const found = TASK_KEY.exec(ref);
+  if (!found) return null;
+  return sql`${tasks.id} = (select t.id from ${tasks} t inner join ${projects} p on p.id = t.project_id where p.key = ${found[1]!.toUpperCase()} and t.number = ${Number(found[2])})`;
+}
+
+/** id나 업무 번호(WEB-12)로 찾는다. 휴지통에 있는 업무는 찾지 않는다. */
+export async function findTask(db: Executor, user: CurrentUser, ref: string): Promise<Task | null> {
+  const [row] = await select(db, user).where(and(byTaskKey(ref) ?? eq(tasks.id, ref), visible(user), isNull(tasks.deletedAt)));
   return row ? toTask(user, row) : null;
 }
 
@@ -208,7 +219,7 @@ export interface TaskSearch extends TaskFilter {
 /** 낱말이 든 글을 찾는 조건. %와 _는 글자 그대로 찾는다. */
 const containing = (word: string) => `%${word.replace(/[\\%_]/g, '\\$&')}%`;
 
-/** 볼 수 있는 프로젝트에서 제목이나 설명에 낱말이 모두 든 업무를 최근에 등록한 순으로 찾는다. 휴지통의 업무는 찾지 않는다. */
+/** 볼 수 있는 프로젝트에서 제목이나 설명에 낱말이 모두 든 업무를 최근에 등록한 순으로 찾는다. 낱말이 업무 번호(WEB-12)면 그 번호의 업무도 맞는 것으로 본다. 휴지통의 업무는 찾지 않는다. */
 export async function searchTasks(db: Executor, user: CurrentUser, query: TaskSearch): Promise<Page<Task>> {
   const words = [...new Set(query.q?.split(/\s+/).filter(Boolean))];
   const rows = await select(db, user)
@@ -218,7 +229,7 @@ export async function searchTasks(db: Executor, user: CurrentUser, query: TaskSe
       query.projectId ? eq(tasks.projectId, query.projectId) : undefined,
       matching(query),
       query.state === 'open' ? isNull(tasks.completedAt) : query.state === 'done' ? isNotNull(tasks.completedAt) : undefined,
-      ...words.map((word) => or(ilike(tasks.title, containing(word)), ilike(tasks.description, containing(word)))),
+      ...words.map((word) => or(ilike(tasks.title, containing(word)), ilike(tasks.description, containing(word)), byTaskKey(word) ?? undefined)),
       query.cursor ? afterTime(tasks.createdAt, query.cursor) : undefined,
     ))
     .orderBy(desc(tasks.createdAt), desc(tasks.id))

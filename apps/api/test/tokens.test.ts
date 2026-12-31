@@ -4,7 +4,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { resetAdminPassword } from '../src/accounts/reset-admin.js';
 import { activityLogs, apiTokens } from '../src/db/schema.js';
-import { adminClient, Client, join, PASSWORD, startApp, type TestApp, tokenOf } from './helpers.js';
+import { adminClient, Client, join, PASSWORD, startApp, type TestApp, tokenOf, key } from './helpers.js';
 
 let t: TestApp;
 let admin: Client;
@@ -15,8 +15,8 @@ let open: ProjectDetail;
 beforeAll(async () => {
   t = await startApp();
   admin = await adminClient(t.app);
-  a = (await admin.post('/projects', { name: 'A' })).body;
-  open = (await admin.post('/projects', { name: '공개', isPublic: true })).body;
+  a = (await admin.post('/projects', { key: key(), name: 'A' })).body;
+  open = (await admin.post('/projects', { key: key(), name: '공개', isPublic: true })).body;
   hana = await join(t.app, admin, 'hana', [a.id]);
 });
 afterAll(() => t.app.close());
@@ -113,7 +113,7 @@ describe('토큰으로 부르기', () => {
     const denied = [
       api.delete(`/comments/${comment.id}`), api.patch(`/comments/${comment.id}`, { body: 'x' }),
       api.post(`/tasks/${task.id}/restore`), api.delete(`/tasks/${task.id}/permanent`), api.get(`/tasks/${task.id}/files`),
-      api.post('/projects', { name: 'x' }), api.patch(`/projects/${a.id}`, { name: 'x' }), api.delete(`/projects/${a.id}`), api.get('/projects/archived'),
+      api.post('/projects', { key: key(), name: 'x' }), api.patch(`/projects/${a.id}`, { name: 'x' }), api.delete(`/projects/${a.id}`), api.get('/projects/archived'),
       api.put(`/projects/${a.id}/members/${hana.id}`, { role: 'manager' }), api.post(`/projects/${a.id}/bundles`, { name: 'x' }),
       api.post(`/projects/${a.id}/statuses`, { name: 'x' }), api.get(`/projects/${a.id}/slack`),
       api.get('/users'), api.delete(`/users/${hana.id}`), api.post('/invites', {}), api.get('/activities'), api.get('/news'),

@@ -4,7 +4,7 @@ import { and, asc, eq, gt, inArray, isNull, lt, ne, notExists, or, sql } from 'd
 import { CONFIG, type Config } from '../config.js';
 import { DB, type Db } from '../db/db.js';
 import { projectMembers, projects, pushKeys, pushSubscriptions, sessions, tasks, users } from '../db/schema.js';
-import { seoulClock } from '../projects/slack.service.js';
+import { seoulClock, taskKey } from '../projects/slack.service.js';
 import { newPushKeys, PUSH_SEND, PushError, type PushKeys, type PushSend, type PushTarget } from './push-send.js';
 
 const DUE_HOUR = 9;
@@ -147,7 +147,7 @@ export class PushService implements OnApplicationBootstrap, OnModuleDestroy {
       .returning({ id: users.id, isAdmin: users.isAdmin });
     await Promise.all(claimed.map(async (user) => {
       const due = await this.db
-        .select({ id: tasks.id, title: tasks.title })
+        .select({ id: tasks.id, key: taskKey, title: tasks.title })
         .from(tasks)
         .innerJoin(projects, eq(projects.id, tasks.projectId))
         .leftJoin(projectMembers, and(eq(projectMembers.projectId, tasks.projectId), eq(projectMembers.userId, user.id)))
@@ -159,7 +159,7 @@ export class PushService implements OnApplicationBootstrap, OnModuleDestroy {
         .orderBy(asc(tasks.createdAt), asc(tasks.id));
       if (!due.length) return;
       const [, month, day] = tomorrow.split('-').map(Number);
-      const titles = due.slice(0, DUE_TITLES).map((task) => short(task.title, 60)).join(', ');
+      const titles = due.slice(0, DUE_TITLES).map((task) => short(`${task.key} ${task.title}`, 60)).join(', ');
       await this.toUser(user.id, {
         title: `내일(${month}월 ${day}일) 마감인 업무 ${due.length}개`,
         body: due.length > DUE_TITLES ? `${titles} 외 ${due.length - DUE_TITLES}개` : titles,

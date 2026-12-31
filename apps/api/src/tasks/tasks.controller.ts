@@ -9,7 +9,7 @@ import { TokenAllowed, User } from '../accounts/auth.guard.js';
 import type { CurrentUser } from '../accounts/sessions.js';
 import { listActivities, record } from '../common/activity.js';
 import { ApiError, forbidden, invalid, notFound } from '../common/errors.js';
-import { IdPipe, ZodPipe } from '../common/pipes.js';
+import { IdPipe, TaskRefPipe, ZodPipe } from '../common/pipes.js';
 import { DB, type Db, type Executor, type Tx } from '../db/db.js';
 import { activityLogs, bundles, projectMembers, projects, projectStatuses, projectTypes, tasks, users } from '../db/schema.js';
 import { canEdit, canManage, lockProject, projectAccess } from '../projects/access.js';
@@ -131,10 +131,15 @@ export class TasksController {
       if (body.bundleId) await this.findBundle(tx, projectId, body.bundleId);
       const assigneeId = body.assigneeId === undefined ? (role ? user.id : null) : body.assigneeId;
       if (assigneeId) await this.findAssignee(tx, projectId, assigneeId);
+      // 프로젝트의 다음 번호를 올리며 가져온다. 프로젝트 행을 잡으므로 같은 프로젝트에 동시에 등록해도 번호가 겹치지 않고,
+      // 업무를 세지 않으므로 지운 업무의 번호를 다시 쓰지 않는다. 등록이 실패하면 올린 번호도 함께 되돌아간다.
+      const [next] = await tx
+        .update(projects).set({ nextTaskNumber: sql`${projects.nextTaskNumber} + 1` }).where(eq(projects.id, projectId))
+        .returning({ number: sql<number>`${projects.nextTaskNumber} - 1` });
       const [task] = await tx
         .insert(tasks)
         .values({
-          projectId, title: body.title, description: body.description, typeId: type.id, statusId: todo!.id, boardOrder: await topOf(tx, projectId, todo!.id),
+          projectId, number: next!.number, title: body.title, description: body.description, typeId: type.id, statusId: todo!.id, boardOrder: await topOf(tx, projectId, todo!.id),
           bundleId: body.bundleId, assigneeId, dueDate: body.dueDate, createdBy: user.id,
         })
         .returning();
@@ -149,9 +154,10 @@ export class TasksController {
     return task;
   }
 
+  /** id 대신 업무 번호(WEB-12)로도 찾는다. */
   @TokenAllowed()
   @Get(':id')
-  async detail(@User() user: CurrentUser, @Param('id', IdPipe) id: string): Promise<Task> {
+  async detail(@User() user: CurrentUser, @Param('id', TaskRefPipe) id: string): Promise<Task> {
     const task = await findTask(this.db, user, id);
     if (!task) throw notFound();
     return task;
@@ -244,7 +250,7 @@ export class TasksController {
     // 맡게 된 사람의 기기에도 알린다.
     if (assignee && task.assignee) {
       this.push.notify(task.assignee.id, task.project.id, {
-        title: `${user.name} 님이 업무를 배정했습니다`, body: `${task.title} · ${task.project.name}`, url: `/tasks/${task.id}`,
+        title: `${user.name} 님이 업무를 배정했습니다`, body: `${task.key} ${task.title} · ${task.project.name}`, url: `/tasks/${task.id}`,
       });
     }
     const actor = plain(user.name);

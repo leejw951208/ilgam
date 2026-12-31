@@ -2,7 +2,7 @@ import type { Comment, ProjectDetail, Task } from '@ilgam/contract';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { comments } from '../src/db/schema.js';
-import { adminClient, Client, join, startApp, type TestApp } from './helpers.js';
+import { adminClient, Client, join, startApp, type TestApp, key } from './helpers.js';
 
 let t: TestApp;
 let admin: Client;
@@ -16,8 +16,8 @@ let open: ProjectDetail;
 beforeAll(async () => {
   t = await startApp();
   admin = await adminClient(t.app);
-  a = (await admin.post('/projects', { name: 'A' })).body;
-  open = (await admin.post('/projects', { name: '공개', isPublic: true })).body;
+  a = (await admin.post('/projects', { key: key(), name: 'A' })).body;
+  open = (await admin.post('/projects', { key: key(), name: '공개', isPublic: true })).body;
   hana = await join(t.app, admin, 'hana', [a.id]);
   duri = await join(t.app, admin, 'duri', [a.id]);
   manager = await join(t.app, admin, 'manager', [a.id]);
@@ -57,7 +57,7 @@ describe('쓰고 읽기', () => {
     expect(trashed.find((x) => x.id === id)!.commentCount).toBe(1);
   });
   it('프로젝트에 속하지 않은 관리자도 쓰고, 자기 댓글을 고치고 지운다', async () => {
-    const p: ProjectDetail = (await admin.post('/projects', { name: '관리자만' })).body;
+    const p: ProjectDetail = (await admin.post('/projects', { key: key(), name: '관리자만' })).body;
     await admin.delete(`/projects/${p.id}/members/${(await admin.get('/me')).body.id}`).expect(204);
     const { id } = await task('관리자 댓글', p.id);
     const comment = await write(id, '관리자가 씀', admin);
@@ -148,7 +148,7 @@ describe('고치고 지우기', () => {
     expect((await hana.client.get(`/tasks/${id}`).expect(200)).body.commentCount).toBe(0);
   });
   it('프로젝트에서 빠진 사람의 댓글은 남지만, 그 사람은 고치거나 지우지 못한다', async () => {
-    const p: ProjectDetail = (await admin.post('/projects', { name: '빠질 곳', isPublic: true })).body;
+    const p: ProjectDetail = (await admin.post('/projects', { key: key(), name: '빠질 곳', isPublic: true })).body;
     const gone = await join(t.app, admin, 'gone', [p.id]);
     const { id } = await task('빠진 멤버', p.id);
     const comment = await write(id, '빠지기 전', gone.client);

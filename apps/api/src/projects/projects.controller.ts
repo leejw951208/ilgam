@@ -8,9 +8,9 @@ import type { z } from 'zod';
 import { TokenAllowed, User } from '../accounts/auth.guard.js';
 import type { CurrentUser } from '../accounts/sessions.js';
 import { listActivities, projectFeed, record } from '../common/activity.js';
-import { forbidden, notFound } from '../common/errors.js';
+import { forbidden, invalid, notFound } from '../common/errors.js';
 import { IdPipe, ZodPipe } from '../common/pipes.js';
-import { DB, type Db, type Executor, type Tx } from '../db/db.js';
+import { DB, type Db, type Executor, isUniqueViolation, type Tx } from '../db/db.js';
 import { accountLinks, activityLogs, bundles, projectMembers, projects, projectSlack, projectStatuses, projectTypes, tasks, users } from '../db/schema.js';
 import { canEdit, canManage, lockProject, projectAccess } from './access.js';
 import { boardSummary } from '../tasks/task-query.js';
@@ -18,9 +18,13 @@ import { insertProject } from './insert-project.js';
 
 const ROLE_NAMES: Record<Role, string> = { manager: '프로젝트 관리자', member: '멤버' };
 
+/** 키가 겹쳐 저장하지 못한 것을 알린다. 보관한 프로젝트의 키와 겹쳐도 같다. */
+const keyTaken = (error: unknown) => (isUniqueViolation(error) ? invalid({ key: '이미 쓰는 키입니다.' }) : error);
+
 const summary = (user: CurrentUser, project: typeof projects.$inferSelect, role: Role | null): ProjectSummary => ({
   id: project.id,
   name: project.name,
+  key: project.key,
   description: project.description,
   isPublic: project.isPublic,
   canEdit: canEdit(user, role),
@@ -56,7 +60,7 @@ export class ProjectsController {
       .where(isNotNull(projects.archivedAt)).orderBy(desc(projects.archivedAt), desc(projects.id));
     return {
       items: rows.map(({ project, archiverName, taskCount }) => ({
-        id: project.id, name: project.name, description: project.description, archivedAt: project.archivedAt!.toISOString(),
+        id: project.id, name: project.name, key: project.key, description: project.description, archivedAt: project.archivedAt!.toISOString(),
         archivedBy: project.archivedBy ? { id: project.archivedBy, name: archiverName! } : null, taskCount,
       })),
       nextCursor: null,
@@ -126,7 +130,7 @@ export class ProjectsController {
   @Post()
   async create(@User() user: CurrentUser, @Body(new ZodPipe(createProjectBody)) body: CreateProjectBody): Promise<ProjectDetail> {
     if (!user.isAdmin) throw forbidden();
-    const id = await this.db.transaction((tx) => insertProject(tx, body, user));
+    const id = await this.db.transaction((tx) => insertProject(tx, body, user)).catch((error: unknown) => { throw keyTaken(error); });
     return this.detail(user, id);
   }
 
@@ -155,6 +159,7 @@ export class ProjectsController {
   ): Promise<ProjectDetail> {
     await projectAccess(this.db, user, id, 'manage');
     if (body.isPublic !== undefined && !user.isAdmin) throw forbidden('공개 범위는 관리자만 바꿀 수 있습니다.');
+    if (body.key !== undefined && !user.isAdmin) throw forbidden('키는 관리자만 바꿀 수 있습니다.');
     const visibility = (isPublic: boolean) => (isPublic ? '전체 공개' : '멤버만');
     await this.db.transaction(async (tx) => {
       // 잠근 뒤 읽어야 이력의 이전 값이 실제 이전 값과 같다.
@@ -163,6 +168,7 @@ export class ProjectsController {
       if (!project || project.archivedAt) throw notFound();
       const changes: Change[] = [];
       if (body.name !== undefined && body.name !== project.name) changes.push({ field: 'name', from: project.name, to: body.name });
+      if (body.key !== undefined && body.key !== project.key) changes.push({ field: 'key', from: project.key, to: body.key });
       if (body.description !== undefined && body.description !== project.description) {
         changes.push({ field: 'description', from: project.description, to: body.description });
       }
@@ -172,7 +178,7 @@ export class ProjectsController {
       if (!changes.length) return;
       await tx.update(projects).set(body).where(eq(projects.id, id));
       await record(tx, { action: 'project.updated', actorId: user.id, projectId: id, changes });
-    });
+    }).catch((error: unknown) => { throw keyTaken(error); });
     return this.detail(user, id);
   }
 

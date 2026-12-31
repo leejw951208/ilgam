@@ -45,6 +45,7 @@ export function TaskRow({ task, show, today }: { task: Task; show: Show; today: 
         href={href(task.id)} scroll={false} data-task={task.id} aria-current={open || undefined}
         className={`tracking-[-0.012em] after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:rounded-[4px] focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 md:text-[15px] @2xl:truncate @2xl:pr-5 @2xl:pl-3.5 ${completed ? 'font-medium text-muted' : 'font-semibold'}`}
       >
+        <span className="mr-2 text-[13px] font-medium whitespace-nowrap text-muted tabular-nums">{task.key}</span>
         {task.title}
         {task.commentCount > 0 && <span className="ml-2 text-[13px] font-medium whitespace-nowrap text-muted">댓글 {task.commentCount}</span>}
         {task.fileCount > 0 && <span className="ml-2 text-[13px] font-medium whitespace-nowrap text-muted">파일 {task.fileCount}</span>}

@@ -5,7 +5,7 @@ import { pushSubscriptions, sessions, users } from '../src/db/schema.js';
 import { seoulClock } from '../src/projects/slack.service.js';
 import { PushError, type PushTarget } from '../src/push/push-send.js';
 import { PushService } from '../src/push/push.service.js';
-import { adminClient, Client, join, PASSWORD, startApp, type TestApp } from './helpers.js';
+import { adminClient, Client, join, PASSWORD, startApp, type TestApp, key } from './helpers.js';
 
 let t: TestApp;
 let push: PushService;
@@ -36,7 +36,7 @@ beforeAll(async () => {
   });
   push = t.app.get(PushService);
   admin = await adminClient(t.app);
-  a = (await admin.post('/projects', { name: 'A' })).body;
+  a = (await admin.post('/projects', { key: key(), name: 'A' })).body;
   hana = await join(t.app, admin, 'hana', [a.id]);
   duri = await join(t.app, admin, 'duri', [a.id]);
   await listen(hana.client, 'hana-phone');
@@ -93,7 +93,7 @@ describe('기기 등록', () => {
 describe('배정 알림', () => {
   it('다른 사람이 맡기면 맡은 사람의 기기로 간다', async () => {
     const created = await task({ title: '배정 업무', assigneeId: hana.id });
-    expect(await delivered()).toEqual([`hana-phone: ${'관리자'.length ? (await admin.get('/me')).body.name : ''} 님이 업무를 배정했습니다 | 배정 업무 · A | /tasks/${created.id}`]);
+    expect(await delivered()).toEqual([`hana-phone: ${'관리자'.length ? (await admin.get('/me')).body.name : ''} 님이 업무를 배정했습니다 | ${created.key} 배정 업무 · A | /tasks/${created.id}`]);
     expect(sent[0]!.subject).toBe('mailto:ilgam@localhost');
   });
   it('스스로 맡거나, 알림을 켜지 않은 사람에게 맡기면 가지 않는다', async () => {
@@ -106,7 +106,7 @@ describe('배정 알림', () => {
   it('담당자를 바꾸면 새로 맡은 사람에게 간다', async () => {
     const moved = await task({ title: '옮길 업무', assigneeId: duri.id });
     await duri.client.patch(`/tasks/${moved.id}`, { assigneeId: hana.id }).expect(200);
-    expect(await delivered()).toEqual([`hana-phone: 이름 duri 님이 업무를 배정했습니다 | 옮길 업무 · A | /tasks/${moved.id}`]);
+    expect(await delivered()).toEqual([`hana-phone: 이름 duri 님이 업무를 배정했습니다 | ${moved.key} 옮길 업무 · A | /tasks/${moved.id}`]);
   });
   it('여러 기기에 모두 보내고, 한 기기가 실패해도 업무 저장과 다른 기기에는 영향이 없다', async () => {
     const tablet = new Client(t.app);
@@ -141,7 +141,7 @@ describe('댓글 알림', () => {
     await push.settle();
     sent = [];
     await duri.client.post(`/tasks/${mine.id}/comments`, { body: '확인\n부탁합니다' }).expect(201);
-    expect(await delivered()).toEqual([`hana-phone: 이름 duri 님이 댓글을 달았습니다 | 댓글 받을 업무: 확인 부탁합니다 | /tasks/${mine.id}`]);
+    expect(await delivered()).toEqual([`hana-phone: 이름 duri 님이 댓글을 달았습니다 | ${mine.key} 댓글 받을 업무: 확인 부탁합니다 | /tasks/${mine.id}`]);
     sent = [];
     await duri.client.post(`/tasks/${mine.id}/comments`, { body: '가'.repeat(5000) }).expect(201);
     await push.settle();
@@ -158,7 +158,7 @@ describe('댓글 알림', () => {
     expect(await delivered()).toEqual([]);
   });
   it('프로젝트에서 빠진 사람에게는 알리지 않는다', async () => {
-    const p: ProjectDetail = (await admin.post('/projects', { name: '빠질 곳' })).body;
+    const p: ProjectDetail = (await admin.post('/projects', { key: key(), name: '빠질 곳' })).body;
     const gone = await join(t.app, admin, 'gone', [p.id]);
     await listen(gone.client, 'gone-phone');
     const left = await task({ title: '두고 간 업무', projectId: p.id, assigneeId: gone.id });
@@ -181,7 +181,8 @@ describe('마감 전날 알림', () => {
 
   it('오전 9시에 내일 마감인 내 업무를 모아 한 번만 보낸다', async () => {
     await t.db.update(users).set({ duePushedOn: null });
-    for (const title of ['하나', '둘', '셋', '넷']) await task({ title: `내일 ${title}`, assigneeId: hana.id, dueDate: day(1) });
+    const due: Task[] = [];
+    for (const title of ['하나', '둘', '셋', '넷']) due.push(await task({ title: `내일 ${title}`, assigneeId: hana.id, dueDate: day(1) }));
     await task({ title: '모레', assigneeId: hana.id, dueDate: day(2) });
     await task({ title: '두리 것', assigneeId: duri.id, dueDate: day(1) });
     const done = await task({ title: '끝낸 것', assigneeId: hana.id, dueDate: day(1) });
@@ -195,17 +196,17 @@ describe('마감 전날 알림', () => {
     expect(await delivered()).toEqual([]);
     await Promise.all([push.remindDue(at), push.remindDue(at)]);
     await push.remindDue(new Date(at.getTime() + 3_600_000));
-    expect(await delivered()).toEqual([`hana-phone: 내일(${label(day(1))}) 마감인 업무 4개 | 내일 하나, 내일 둘, 내일 셋 외 1개 | /`]);
+    expect(await delivered()).toEqual([`hana-phone: 내일(${label(day(1))}) 마감인 업무 4개 | ${due[0]!.key} 내일 하나, ${due[1]!.key} 내일 둘, ${due[2]!.key} 내일 셋 외 1개 | /`]);
   });
   it('다음 날에는 다시 보내고, 한 건이면 그 업무를 연다', async () => {
     const only = await task({ title: '사흘 뒤', assigneeId: hana.id, dueDate: day(3) });
     await push.settle();
     sent = [];
     await push.remindDue(new Date(at.getTime() + 2 * DAY + 1_800_000));
-    expect(await delivered()).toEqual([`hana-phone: 내일(${label(day(3))}) 마감인 업무 1개 | 사흘 뒤 | /tasks/${only.id}`]);
+    expect(await delivered()).toEqual([`hana-phone: 내일(${label(day(3))}) 마감인 업무 1개 | ${only.key} 사흘 뒤 | /tasks/${only.id}`]);
   });
   it('맡은 뒤에 프로젝트에서 빠져 볼 수 없게 된 업무는 알리지 않는다', async () => {
-    const p: ProjectDetail = (await admin.post('/projects', { name: '마감 전에 빠질 곳' })).body;
+    const p: ProjectDetail = (await admin.post('/projects', { key: key(), name: '마감 전에 빠질 곳' })).body;
     const away = await join(t.app, admin, 'away', [p.id]);
     await listen(away.client, 'away-phone');
     await task({ title: '두고 간 마감', projectId: p.id, assigneeId: away.id, dueDate: day(4) });

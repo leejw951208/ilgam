@@ -27,7 +27,7 @@ export class SetupService implements OnApplicationBootstrap {
         .insert(users)
         .values({ loginId: loginId.data, name: loginId.data, passwordHash, isAdmin: true, mustChangePassword: true })
         .returning();
-      await insertProject(tx, { name: '기본 프로젝트' }, admin!);
+      await insertProject(tx, { name: '기본 프로젝트', key: 'P1' }, admin!);
     });
     new Logger('Setup').log(`관리자 계정 ${loginId.data}을(를) 만들었습니다.`);
   }

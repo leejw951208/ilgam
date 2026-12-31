@@ -74,6 +74,10 @@ export async function adminClient(app: INestApplication): Promise<Client> {
   return client;
 }
 
+/** 테스트에서 만드는 프로젝트마다 다른 키를 준다. */
+let keys = 0;
+export const key = () => `K${++keys}`;
+
 export const tokenOf = (url: string) => url.split('/').at(-1)!;
 
 export async function join(app: INestApplication, admin: Client, loginId: string, projectIds: string[] = []) {

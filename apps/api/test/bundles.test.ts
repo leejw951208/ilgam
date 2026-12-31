@@ -1,6 +1,6 @@
 import type { BundleList, ProjectDetail, Task } from '@ilgam/contract';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { adminClient, type Client, join, startApp, type TestApp } from './helpers.js';
+import { adminClient, type Client, join, startApp, type TestApp, key } from './helpers.js';
 
 let t: TestApp;
 let admin: Client;
@@ -12,8 +12,8 @@ let b: ProjectDetail;
 beforeAll(async () => {
   t = await startApp();
   admin = await adminClient(t.app);
-  a = (await admin.post('/projects', { name: 'A' })).body;
-  b = (await admin.post('/projects', { name: 'B' })).body;
+  a = (await admin.post('/projects', { key: key(), name: 'A' })).body;
+  b = (await admin.post('/projects', { key: key(), name: 'B' })).body;
   hana = await join(t.app, admin, 'hana', [a.id, b.id]);
   outsider = await join(t.app, admin, 'outsider');
 });

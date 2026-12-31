@@ -44,6 +44,7 @@ function InfoForm({ project }: { project: ProjectDetail }) {
   // 바뀐 항목만 보내야 그사이 다른 사람이 고친 항목을 되돌리지 않는다.
   const [opened, setOpened] = useState(project);
   const [name, setName] = useState(project.name);
+  const [key, setKey] = useState(project.key);
   const [description, setDescription] = useState(project.description);
   const [isPublic, setIsPublic] = useState(project.isPublic);
   const save = useSave((body: UpdateProjectBody) => api<ProjectDetail>(`/projects/${project.id}`, 'PATCH', body), 'projects', 'tasks');
@@ -51,13 +52,21 @@ function InfoForm({ project }: { project: ProjectDetail }) {
     e.preventDefault();
     save.mutate({
       ...(name !== opened.name && { name }),
+      ...(key.trim().toUpperCase() !== opened.key && { key }),
       ...(description !== opened.description && { description }),
       ...(isPublic !== opened.isPublic && { isPublic }),
-    }, { onSuccess: () => setOpened({ ...opened, name, description, isPublic }) });
+    }, { onSuccess: (saved) => { setOpened({ ...opened, name, key: saved.key, description, isPublic }); setKey(saved.key); } });
   };
   return (
     <form onSubmit={submit} className="panel flex flex-col gap-4 p-4">
       <Field label="이름" value={name} maxLength={50} onChange={(e) => setName(e.target.value)} error={fieldError(save.error, 'name')} />
+      {me?.isAdmin && (
+        <Field
+          label="키" value={key} maxLength={10} className="field max-w-40 uppercase" autoCapitalize="characters" autoComplete="off" spellCheck={false}
+          onChange={(e) => setKey(e.target.value)} error={fieldError(save.error, 'key')}
+          hint={`업무 번호 앞에 붙습니다(예: ${opened.key}-12). 바꾸면 이 프로젝트의 모든 업무 번호가 새 키로 보입니다.`}
+        />
+      )}
       <div>
         <label htmlFor="description" className="mb-1 block text-sm font-medium">설명</label>
         <textarea id="description" className="field" rows={3} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} />
@@ -186,7 +195,7 @@ function Trash({ projectId }: { projectId: string }) {
             {query.data.map((task) => (
               <li key={task.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
                 <span className="min-w-0 flex-1">
-                  <span className="font-medium">{task.title}</span>
+                  <span className="mr-2 text-sm text-muted tabular-nums">{task.key}</span><span className="font-medium">{task.title}</span>
                   <span className="block text-sm text-muted">{task.deletedBy?.name ?? '알 수 없는 사람'} 님이 {task.deletedAt && formatWhen(task.deletedAt)}에 삭제</span>
                 </span>
                 <button type="button" className="btn-text" aria-label={`${task.title} 되돌리기`} disabled={busy} onClick={() => restore.mutate(task.id, { onSuccess: () => toast('업무를 되돌렸습니다') })}>되돌리기</button>

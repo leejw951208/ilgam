@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { projects } from '../src/db/schema.js';
-import { adminClient, type Client, join, startApp, type TestApp } from './helpers.js';
+import { adminClient, type Client, join, startApp, type TestApp, key } from './helpers.js';
 
 let t: TestApp;
 let admin: Client;
@@ -14,8 +14,8 @@ let pub: string;
 beforeAll(async () => {
   t = await startApp();
   admin = await adminClient(t.app);
-  priv = (await admin.post('/projects', { name: '비공개' }).expect(201)).body.id;
-  pub = (await admin.post('/projects', { name: '공개', isPublic: true }).expect(201)).body.id;
+  priv = (await admin.post('/projects', { key: key(), name: '비공개' }).expect(201)).body.id;
+  pub = (await admin.post('/projects', { key: key(), name: '공개', isPublic: true }).expect(201)).body.id;
   manager = await join(t.app, admin, 'manager', [priv, pub]);
   member = await join(t.app, admin, 'member', [priv, pub]);
   outsider = await join(t.app, admin, 'outsider');
@@ -51,7 +51,7 @@ describe('권한표', () => {
   it('프로젝트 수정과 공개 범위', async () => {
     await each({ admin: 200, manager: 200, member: 403, outsider: 403 }, (c) => c.patch(`/projects/${pub}`, { description: '설명' }));
     await each({ admin: 200, manager: 403, member: 403, outsider: 403 }, (c) => c.patch(`/projects/${pub}`, { isPublic: true }));
-    await each({ admin: 201, manager: 403, member: 403, outsider: 403 }, (c) => c.post('/projects', { name: '새 프로젝트' }));
+    await each({ admin: 201, manager: 403, member: 403, outsider: 403 }, (c) => c.post('/projects', { key: key(), name: '새 프로젝트' }));
   });
   it('멤버 넣고 빼기', async () => {
     const target = (await join(t.app, admin, 'target')).id;
@@ -92,7 +92,7 @@ describe('프로젝트', () => {
     expect(items.filter((a: { action: string }) => a.action === 'project.updated')).toHaveLength(1);
   });
   it('동시에 고쳐도 이력의 이전 값은 실제 이전 값이다', async () => {
-    const id = (await admin.post('/projects', { name: '처음' }).expect(201)).body.id;
+    const id = (await admin.post('/projects', { key: key(), name: '처음' }).expect(201)).body.id;
     const save = await t.db.transaction(async (tx) => {
       await tx.update(projects).set({ name: '먼저' }).where(eq(projects.id, id));
       const pending = admin.patch(`/projects/${id}`, { name: '나중' }).then((res) => res.status);

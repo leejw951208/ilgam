@@ -86,12 +86,19 @@ export const projects = pgTable('projects', {
   name: text('name').notNull(),
   description: text('description').notNull().default(''),
   isPublic: boolean('is_public').notNull().default(false),
+  // 업무 번호 앞에 붙는 키(WEB-12의 WEB). 보관한 프로젝트의 키도 다른 프로젝트가 쓸 수 없다.
+  key: text('key').notNull().unique(),
+  // 다음에 등록할 업무가 받을 번호. 업무를 지워도 줄이지 않아 번호를 다시 쓰지 않는다.
+  nextTaskNumber: integer('next_task_number').notNull().default(1),
   createdBy: uuid('created_by').notNull().references(() => users.id),
   createdAt: createdAt(),
   // 값이 있으면 보관한 프로젝트다. 관리자가 되돌리기 전에는 누구에게도 보이지 않는다.
   archivedAt: time('archived_at'),
   archivedBy: uuid('archived_by').references(() => users.id),
-}, (t) => [check('projects_archived_pair', sql`(${t.archivedAt} is null) = (${t.archivedBy} is null)`)]);
+}, (t) => [
+  check('projects_archived_pair', sql`(${t.archivedAt} is null) = (${t.archivedBy} is null)`),
+  check('projects_key_format', sql`${t.key} ~ '^[A-Z][A-Z0-9]{1,9}$'`),
+]);
 
 export const projectMembers = pgTable('project_members', {
   projectId: uuid('project_id').notNull().references(() => projects.id),
@@ -137,6 +144,8 @@ export const bundles = pgTable('bundles', {
 export const tasks = pgTable('tasks', {
   id: id(),
   projectId: uuid('project_id').notNull().references(() => projects.id),
+  // 프로젝트 안에서 등록한 순서대로 받는 번호. 프로젝트의 키와 이어 업무 번호(WEB-12)로 쓴다.
+  number: integer('number').notNull(),
   title: text('title').notNull(),
   description: text('description').notNull().default(''),
   typeId: uuid('type_id').notNull(),
@@ -164,6 +173,8 @@ export const tasks = pgTable('tasks', {
   // 완료 칸은 최근에 끝낸 순으로 읽는다.
   index().on(t.projectId, t.statusId, t.completedAt.desc().nullsFirst(), t.id.desc().nullsFirst()),
   index().on(t.bundleId),
+  // 번호는 프로젝트 안에서 겹치지 않는다. 번호로 업무를 찾을 때도 쓴다.
+  unique().on(t.projectId, t.number),
   check('tasks_deleted_pair', sql`(${t.deletedAt} is null) = (${t.deletedBy} is null)`),
   index().on(t.assigneeId, t.dueDate),
   // 제목과 설명에 든 글자로 찾는다. gin_trgm_ops는 0010에서 켠 pg_trgm의 것이다.

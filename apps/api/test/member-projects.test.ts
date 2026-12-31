@@ -1,6 +1,6 @@
 import type { ProjectDetail, UserProject } from '@ilgam/contract';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { adminClient, Client, join, startApp, type TestApp } from './helpers.js';
+import { adminClient, Client, join, startApp, type TestApp, key } from './helpers.js';
 
 let t: TestApp;
 let admin: Client;
@@ -11,8 +11,8 @@ let b: ProjectDetail;
 beforeAll(async () => {
   t = await startApp();
   admin = await adminClient(t.app);
-  a = (await admin.post('/projects', { name: 'A' })).body;
-  b = (await admin.post('/projects', { name: 'B', isPublic: true })).body;
+  a = (await admin.post('/projects', { key: key(), name: 'A' })).body;
+  b = (await admin.post('/projects', { key: key(), name: 'B', isPublic: true })).body;
   hana = await join(t.app, admin, 'hana', [a.id]);
 });
 afterAll(() => t.app.close());
@@ -39,7 +39,7 @@ describe('멤버에게 지정한 프로젝트', () => {
     expect(((await hana.client.get('/projects').expect(200)).body.items as { name: string; canEdit: boolean }[]).map((p) => [p.name, p.canEdit])).toEqual([['A', true], ['B', false]]);
   });
   it('보관한 프로젝트는 나오지 않는다', async () => {
-    const gone: ProjectDetail = (await admin.post('/projects', { name: '보관할 곳' })).body;
+    const gone: ProjectDetail = (await admin.post('/projects', { key: key(), name: '보관할 곳' })).body;
     await admin.put(`/projects/${gone.id}/members/${hana.id}`, { role: 'member' }).expect(200);
     await admin.delete(`/projects/${gone.id}`).expect(204);
     expect((await projectsOf(hana.id)).map((p) => p.name)).not.toContain('보관할 곳');

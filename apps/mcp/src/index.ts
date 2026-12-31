@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 일감의 업무를 Claude Code 같은 MCP 클라이언트에서 읽고 쓰게 하는 서버.
 // 표준 입출력으로 말하므로, 화면에 찍을 말은 모두 stderr로 보낸다(stdout은 MCP 메시지 전용).
-import type { ApiErrorBody, BundleList, Comment, Me, Page, ProjectDetail, ProjectSummary, Task } from '@ilgam/contract';
+import { type ApiErrorBody, type BundleList, type Comment, type Me, type Page, type ProjectDetail, type ProjectSummary, type Task, TASK_KEY } from '@ilgam/contract';
 import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod';
@@ -41,6 +41,7 @@ const query = (params: Record<string, string | undefined>) => {
 /** 업무를 답에 싣는 모양. 설명은 길 수 있어 상세에서만 싣는다. */
 const brief = (task: Task) => ({
   id: task.id,
+  key: task.key,
   title: task.title,
   project: task.project.name,
   status: task.status.name,
@@ -67,10 +68,14 @@ async function reply(work: () => Promise<unknown>): Promise<Reply> {
 }
 
 const id = (what: string) => z.uuid().describe(what);
+/** 업무는 id 대신 업무 번호(WEB-12)로도 가리킨다. */
+const taskRef = z.union([z.uuid(), z.string().regex(TASK_KEY)]).describe('업무 id나 업무 번호(예: WEB-12)');
+/** 업무 번호를 id로 바꾼다. 번호는 상세를 읽는 주소에서만 받으므로 먼저 읽어 id를 얻는다. */
+const taskIdOf = async (ref: string) => (TASK_KEY.test(ref) ? (await api<Task>(`/tasks/${ref}`)).id : ref);
 const READ = { readOnlyHint: true, openWorldHint: false } as const;
 const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const;
 
-const server = new McpServer({ name: 'ilgam', version: '0.2.0' });
+const server = new McpServer({ name: 'ilgam', version: '0.3.0' });
 
 server.registerTool('whoami', {
   title: '내 계정', description: '이 토큰의 주인이 누구인지 본다. 담당자를 "나"로 정하려면 여기서 받은 id를 쓴다.', inputSchema: z.object({}), annotations: READ,
@@ -80,8 +85,8 @@ server.registerTool('whoami', {
 }));
 
 server.registerTool('list_projects', {
-  title: '프로젝트 목록', description: '내가 볼 수 있는 프로젝트를 본다. canEdit이 false면 보기만 할 수 있는 전체 공개 프로젝트다.', inputSchema: z.object({}), annotations: READ,
-}, () => reply(async () => (await api<Page<ProjectSummary>>('/projects')).items.map(({ id: projectId, name, description, canEdit }) => ({ id: projectId, name, description, canEdit }))));
+  title: '프로젝트 목록', description: '내가 볼 수 있는 프로젝트를 본다. key는 그 프로젝트의 업무 번호 앞에 붙는 말이다(WEB-12의 WEB). canEdit이 false면 보기만 할 수 있는 전체 공개 프로젝트다.', inputSchema: z.object({}), annotations: READ,
+}, () => reply(async () => (await api<Page<ProjectSummary>>('/projects')).items.map(({ id: projectId, name, key, description, canEdit }) => ({ id: projectId, name, key, description, canEdit }))));
 
 server.registerTool('get_project', {
   title: '프로젝트 상세', description: '프로젝트의 상태, 유형, 멤버, 묶음과 그 id를 본다. 업무를 등록하거나 고칠 때 넣을 statusId, typeId, assigneeId, bundleId를 여기서 찾는다.',
@@ -89,7 +94,7 @@ server.registerTool('get_project', {
 }, ({ projectId }) => reply(async () => {
   const [project, bundles] = await Promise.all([api<ProjectDetail>(`/projects/${projectId}`), api<BundleList>(`/projects/${projectId}/bundles`)]);
   return {
-    id: project.id, name: project.name, description: project.description, canEdit: project.canEdit,
+    id: project.id, name: project.name, key: project.key, description: project.description, canEdit: project.canEdit,
     statuses: project.statuses, types: project.types,
     members: project.members.map((member) => ({ id: member.id, name: member.name, role: member.role })),
     bundles: bundles.items.map((bundle) => ({ id: bundle.id, name: bundle.name })),
@@ -105,7 +110,7 @@ server.registerTool('list_my_tasks', {
 server.registerTool('search_tasks', {
   title: '업무 검색', description: '볼 수 있는 모든 프로젝트에서 업무를 찾는다. 최근에 등록한 순으로 50건씩 주고 nextCursor로 이어 읽는다. 조건을 모두 비우면 전체를 준다.',
   inputSchema: z.object({
-    q: z.string().max(100).optional().describe('제목이나 설명에 든 말. 띄어 쓴 낱말은 모두 들어 있어야 한다'),
+    q: z.string().max(100).optional().describe('제목이나 설명에 든 말이나 업무 번호(WEB-12). 띄어 쓴 낱말은 모두 들어 있어야 한다'),
     projectId: id('이 프로젝트 안에서만 찾는다').optional(),
     assigneeId: z.union([z.uuid(), z.literal('none')]).optional().describe('담당자의 id. none이면 담당자가 없는 업무'),
     state: z.enum(['open', 'done']).optional().describe('open은 남은 업무, done은 완료한 업무. 비우면 둘 다'),
@@ -115,9 +120,10 @@ server.registerTool('search_tasks', {
 }, ({ q, projectId, assigneeId, state, cursor }) => reply(async () => page(await api<Page<Task>>(`/tasks/search${query({ q, projectId, assigneeId, state, cursor })}`))));
 
 server.registerTool('get_task', {
-  title: '업무 상세', description: '업무 하나의 설명과 최근 댓글 50건까지를 본다.', inputSchema: z.object({ taskId: id('업무 id') }), annotations: READ,
+  title: '업무 상세', description: '업무 하나의 설명과 최근 댓글 50건까지를 본다. 업무 번호(WEB-12)로도 찾는다.', inputSchema: z.object({ taskId: taskRef }), annotations: READ,
 }, ({ taskId }) => reply(async () => {
-  const [task, comments] = await Promise.all([api<Task>(`/tasks/${taskId}`), api<Page<Comment>>(`/tasks/${taskId}/comments`)]);
+  const task = await api<Task>(`/tasks/${taskId}`);
+  const comments = await api<Page<Comment>>(`/tasks/${task.id}/comments`);
   return {
     ...brief(task), description: task.description, projectId: task.project.id, statusId: task.status.id, createdAt: task.createdAt,
     recentComments: comments.items.map((comment) => ({ author: comment.author.name, body: comment.body, createdAt: comment.createdAt })),
@@ -145,7 +151,7 @@ server.registerTool('create_task', {
 server.registerTool('update_task', {
   title: '업무 수정', description: '업무의 제목, 설명, 상태, 유형, 묶음, 담당자, 마감일을 고친다. 준 것만 바뀐다. 완료로 바꾸려면 get_project에서 kind가 done인 상태의 id를 statusId에 넣는다.',
   inputSchema: z.object({
-    taskId: id('업무 id'),
+    taskId: taskRef,
     title: z.string().min(1).max(200).optional(),
     description: z.string().max(20000).optional(),
     statusId: id('상태').optional(),
@@ -156,26 +162,27 @@ server.registerTool('update_task', {
   }),
   annotations: { ...WRITE, idempotentHint: true },
 }, ({ taskId, ...body }) => reply(async () => {
-  const task = await api<Task>(`/tasks/${taskId}`, 'PATCH', body);
+  const task = await api<Task>(`/tasks/${await taskIdOf(taskId)}`, 'PATCH', body);
   return { ...brief(task), description: task.description };
 }));
 
 server.registerTool('add_comment', {
   title: '댓글 달기', description: '업무에 댓글을 단다. 단 댓글은 일감 화면에서만 고치거나 지울 수 있다.',
-  inputSchema: z.object({ taskId: id('업무 id'), body: z.string().min(1).max(5000).describe('댓글') }), annotations: WRITE,
-}, ({ taskId, body }) => reply(async () => {
+  inputSchema: z.object({ taskId: taskRef, body: z.string().min(1).max(5000).describe('댓글') }), annotations: WRITE,
+}, ({ taskId: ref, body }) => reply(async () => {
+  const taskId = await taskIdOf(ref);
   const comment = await api<Comment>(`/tasks/${taskId}/comments`, 'POST', { body });
   return { id: comment.id, body: comment.body, createdAt: comment.createdAt, url: `${base}/tasks/${taskId}` };
 }));
 
 server.registerTool('trash_task', {
   title: '업무를 휴지통으로', description: '업무를 휴지통으로 옮긴다. 완전히 지우는 것이 아니다. 되돌리기와 완전 삭제는 일감 화면의 프로젝트 설정 > 휴지통에서 한다. 사용자가 지우라고 한 업무만 옮긴다.',
-  inputSchema: z.object({ taskId: id('업무 id') }), annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  inputSchema: z.object({ taskId: taskRef }), annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
 }, ({ taskId }) => reply(async () => {
   // 무엇을 옮겼는지 알려 주려고 먼저 읽는다.
   const task = await api<Task>(`/tasks/${taskId}`);
-  await api<void>(`/tasks/${taskId}`, 'DELETE');
-  return { trashed: { id: task.id, title: task.title, project: task.project.name }, restore: `${base}/projects/${task.project.id}/settings` };
+  await api<void>(`/tasks/${task.id}`, 'DELETE');
+  return { trashed: { id: task.id, key: task.key, title: task.title, project: task.project.name }, restore: `${base}/projects/${task.project.id}/settings` };
 }));
 
 await server.connect(new StdioServerTransport());
