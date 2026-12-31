@@ -180,6 +180,8 @@ export interface Invite { id: string; createdAt: string; expiresAt: string; proj
 /** 관리자가 추가한 임시공휴일. 정해진 공휴일은 화면에 담겨 있다. */
 export interface Holiday { id: string; date: string; name: string }
 export interface ProjectSummary { id: string; name: string; description: string; isPublic: boolean; canEdit: boolean; canManage: boolean }
+/** 보관한 프로젝트. 관리자만 보고, 되돌리거나 완전히 지운다. */
+export interface ArchivedProject { id: string; name: string; description: string; archivedAt: string; archivedBy: { id: string; name: string } | null; taskCount: number }
 export interface ProjectMember { id: string; name: string; loginId: string; role: Role }
 export interface ProjectOption { id: string; name: string; kind: StatusKind | TypeKind }
 export interface ProjectDetail extends ProjectSummary {

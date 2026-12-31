@@ -17,14 +17,14 @@ export async function lockProject(tx: Tx, projectId: string, mode: 'use' | 'chan
   await tx.select({ id: projects.id }).from(projects).where(eq(projects.id, projectId)).for(mode === 'change' ? 'update' : 'key share');
 }
 
-/** 볼 수 없는 프로젝트는 있는지도 알리지 않는다(404). 볼 수 있지만 할 수 없으면 403이다. */
+/** 볼 수 없는 프로젝트는 있는지도 알리지 않는다(404). 볼 수 있지만 할 수 없으면 403이다. 보관한 프로젝트는 관리자에게도 없는 것으로 본다. */
 export async function projectAccess(db: Executor, user: CurrentUser, projectId: string, need: 'view' | 'edit' | 'manage' = 'view') {
   const [row] = await db
     .select({ project: projects, role: projectMembers.role })
     .from(projects)
     .leftJoin(projectMembers, and(eq(projectMembers.projectId, projects.id), eq(projectMembers.userId, user.id)))
     .where(eq(projects.id, projectId));
-  if (!row || !(canEdit(user, row.role) || row.project.isPublic)) throw notFound();
+  if (!row || row.project.archivedAt || !(canEdit(user, row.role) || row.project.isPublic)) throw notFound();
   if (need === 'edit' && !canEdit(user, row.role)) throw forbidden();
   if (need === 'manage' && !canManage(user, row.role)) throw forbidden();
   return row;

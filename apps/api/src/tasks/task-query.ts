@@ -40,7 +40,8 @@ function select(db: Executor, user: CurrentUser) {
 
 type Row = Awaited<ReturnType<typeof select>>[number];
 
-const visible = (user: CurrentUser) => (user.isAdmin ? undefined : or(isNotNull(myMembership.role), eq(projects.isPublic, true)));
+/** 보관한 프로젝트의 업무는 누구에게도 보이지 않는다. */
+const visible = (user: CurrentUser) => and(isNull(projects.archivedAt), user.isAdmin ? undefined : or(isNotNull(myMembership.role), eq(projects.isPublic, true)));
 
 const toTask = (user: CurrentUser, { task, project, type, status, bundleName, assigneeName, assigneeRole, deleterName, myRole, commentCount, fileCount }: Row): Task => ({
   id: task.id,

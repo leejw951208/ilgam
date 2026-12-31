@@ -72,7 +72,10 @@ export const projects = pgTable('projects', {
   isPublic: boolean('is_public').notNull().default(false),
   createdBy: uuid('created_by').notNull().references(() => users.id),
   createdAt: createdAt(),
-});
+  // 값이 있으면 보관한 프로젝트다. 관리자가 되돌리기 전에는 누구에게도 보이지 않는다.
+  archivedAt: time('archived_at'),
+  archivedBy: uuid('archived_by').references(() => users.id),
+}, (t) => [check('projects_archived_pair', sql`(${t.archivedAt} is null) = (${t.archivedBy} is null)`)]);
 
 export const projectMembers = pgTable('project_members', {
   projectId: uuid('project_id').notNull().references(() => projects.id),

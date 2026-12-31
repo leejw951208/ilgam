@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { Icon, StatusMark, TypeMark } from '@/components/marks';
+import { ArchiveProject } from '@/components/project-archive';
 import { SlackSettings } from '@/components/slack-settings';
 import { useToast } from '@/components/toast';
 import { ErrorText, Field, Loadable, MoreButton } from '@/components/ui';
@@ -16,6 +17,7 @@ export default function ProjectSettingsPage() {
   const { id } = useParams<{ id: string }>();
   const query = useProject(id);
   const project = query.data;
+  const { data: me } = useMe();
   return (
     <Loadable query={query}>
       {project && (
@@ -30,6 +32,7 @@ export default function ProjectSettingsPage() {
           {project.canManage && <Options project={project} which="types" />}
           {project.canManage && <SlackSettings projectId={id} />}
           {project.canManage && <Trash projectId={id} />}
+          {me?.isAdmin && <ArchiveProject project={project} />}
         </>
       )}
     </Loadable>
