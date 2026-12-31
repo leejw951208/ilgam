@@ -1,6 +1,6 @@
 import {
   acceptInviteBody, acceptResetBody, type Activity, createInviteBody, type CreateInviteBody, cursorQuery,
-  type Invite, type LinkCreated, type LinkInfo, type Me, type Page, type User as UserView,
+  type Invite, type LinkCreated, type LinkInfo, type Me, type Page, type UserProject, type User as UserView,
 } from '@ilgam/contract';
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Query, Res } from '@nestjs/common';
 import argon2 from 'argon2';
@@ -46,6 +46,21 @@ export class UsersController {
       items: rows.map((u) => ({ id: u.id, loginId: u.loginId, name: u.name, isAdmin: u.isAdmin, createdAt: u.createdAt.toISOString() })),
       nextCursor: null,
     };
+  }
+
+  /** 멤버 한 사람에게 지정된 프로젝트와 역할. 보관하지 않은 모든 프로젝트를 만든 순으로 주고, 속하지 않은 프로젝트는 role이 null이다. */
+  @Get('users/:id/projects')
+  async projectsOf(@User() user: CurrentUser, @Param('id', IdPipe) id: string): Promise<Page<UserProject>> {
+    requireAdmin(user);
+    const [target] = await this.db.select({ id: users.id }).from(users).where(and(eq(users.id, id), isNull(users.deactivatedAt)));
+    if (!target) throw notFound();
+    const rows = await this.db
+      .select({ id: projects.id, name: projects.name, isPublic: projects.isPublic, role: projectMembers.role })
+      .from(projects)
+      .leftJoin(projectMembers, and(eq(projectMembers.projectId, projects.id), eq(projectMembers.userId, id)))
+      .where(isNull(projects.archivedAt))
+      .orderBy(asc(projects.createdAt), asc(projects.id));
+    return { items: rows, nextCursor: null };
   }
 
   @HttpCode(204)

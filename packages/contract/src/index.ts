@@ -174,6 +174,8 @@ export interface ApiErrorBody { code: ErrorCode; message: string; fields?: Recor
 export interface Page<T> { items: T[]; nextCursor: string | null }
 export interface Me { id: string; loginId: string; name: string; isAdmin: boolean; mustChangePassword: boolean; lastProjectId: string | null }
 export interface User { id: string; loginId: string; name: string; isAdmin: boolean; createdAt: string }
+/** 어떤 멤버에게 프로젝트가 어떻게 지정돼 있는지. role이 null이면 그 프로젝트에 속하지 않는다. */
+export interface UserProject { id: string; name: string; isPublic: boolean; role: Role | null }
 export interface LinkCreated { url: string; expiresAt: string }
 export interface LinkInfo { kind: 'invite' | 'reset'; expiresAt: string; loginId: string | null }
 export interface Invite { id: string; createdAt: string; expiresAt: string; projects: { id: string; name: string }[] }
