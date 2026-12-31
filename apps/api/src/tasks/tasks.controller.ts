@@ -14,6 +14,7 @@ import { DB, type Db, type Executor, type Tx } from '../db/db.js';
 import { activityLogs, bundles, projectMembers, projects, projectStatuses, projectTypes, tasks, users } from '../db/schema.js';
 import { canEdit, canManage, lockProject, projectAccess } from '../projects/access.js';
 import { plain, SlackService } from '../projects/slack.service.js';
+import { PushService } from '../push/push.service.js';
 import { findTask, listTasks, searchTasks } from './task-query.js';
 
 /** 현황판에서 이웃한 카드 사이에 두는 자리 값의 간격 */
@@ -86,7 +87,11 @@ async function place(tx: Tx, projectId: string, statusId: string, id: string, wh
 
 @Controller('tasks')
 export class TasksController {
-  constructor(@Inject(DB) private readonly db: Db, @Inject(SlackService) private readonly slack: SlackService) {}
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(SlackService) private readonly slack: SlackService,
+    @Inject(PushService) private readonly push: PushService,
+  ) {}
 
   @Get()
   async list(@User() user: CurrentUser, @Query(new ZodPipe(taskQuery)) query: z.output<typeof taskQuery>): Promise<Page<Task>> {
@@ -231,6 +236,12 @@ export class TasksController {
 
   /** 배정과 완료를 Slack에 알린다. 한 번에 둘 다 바꿨으면 한 글로 보낸다. */
   private announce(user: CurrentUser, task: Task, { assignee, done }: { assignee?: string; done?: boolean }): void {
+    // 맡게 된 사람의 기기에도 알린다.
+    if (assignee && task.assignee) {
+      this.push.notify(task.assignee.id, task.project.id, {
+        title: `${user.name} 님이 업무를 배정했습니다`, body: `${task.title} · ${task.project.name}`, url: `/tasks/${task.id}`,
+      });
+    }
     const actor = plain(user.name);
     this.slack.notify(task.project.id, (project) => [
       ...(assignee ? [`${actor} 님이 ${plain(assignee)} 님에게 업무를 배정했습니다`] : []),

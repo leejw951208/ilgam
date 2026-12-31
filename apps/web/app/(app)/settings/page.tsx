@@ -7,9 +7,11 @@ import { useRouter } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { ActivityList } from '@/components/activity-list';
 import { DateField } from '@/components/date-field';
+import { PushSettings } from '@/components/push-settings';
 import { ErrorText, Field, LinkBox, Loadable } from '@/components/ui';
 import { ApiError, api, fieldError } from '@/lib/api';
 import { formatDate, formatDateTime } from '@/lib/dates';
+import { disablePush } from '@/lib/push';
 import { useHolidays, useInvites, useMe, useProjects, useSave, useUsers } from '@/lib/queries';
 
 export default function SettingsPage() {
@@ -19,6 +21,7 @@ export default function SettingsPage() {
     <>
       <h1 className="title">설정</h1>
       <Account me={me} />
+      <PushSettings me={me} />
       {me.isAdmin && (
         <>
           <Invites />
@@ -42,6 +45,8 @@ function Account({ me }: { me: Me }) {
   const [logoutError, setLogoutError] = useState<unknown>();
   const logout = async () => {
     try {
+      // 로그아웃한 기기로 알림이 가지 않게 먼저 끈다.
+      await disablePush().catch(() => {});
       await api('/auth/logout', 'POST');
     } catch (error) {
       // 이미 끊긴 세션이 아니면 로그아웃되지 않은 것이다.

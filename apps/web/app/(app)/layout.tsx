@@ -8,6 +8,7 @@ import { Sidebar } from '@/components/sidebar';
 import { ToastProvider } from '@/components/toast';
 import { ErrorText } from '@/components/ui';
 import { ApiError } from '@/lib/api';
+import { syncPush } from '@/lib/push';
 import { useMe } from '@/lib/queries';
 
 const TABS = [
@@ -24,6 +25,12 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (me?.mustChangePassword) router.replace('/password');
   }, [me, router]);
+
+  // 이 기기에서 켜 둔 알림을 지금 로그인에 맞춘다.
+  const userId = me && !me.mustChangePassword ? me.id : undefined;
+  useEffect(() => {
+    if (userId) void syncPush(userId).catch(() => {});
+  }, [userId]);
 
   if (!me || me.mustChangePassword) {
     return <main className="p-6 text-center text-muted">{error && !(error instanceof ApiError && error.status === 401) ? <ErrorText error={error} /> : '불러오는 중…'}</main>;

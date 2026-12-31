@@ -5,6 +5,7 @@ import request from 'supertest';
 import { createApp } from '../src/app.js';
 import type { Config } from '../src/config.js';
 import type { SlackSend } from '../src/projects/slack-send.js';
+import type { PushSend } from '../src/push/push-send.js';
 import { DB, openDb, type Db } from '../src/db/db.js';
 
 const server = process.env.TEST_DATABASE_SERVER ?? 'postgres://ilgam:ilgam@localhost:5433';
@@ -22,7 +23,10 @@ export const config: Config = {
 
 export interface TestApp { app: INestApplication; db: Db }
 
-export async function startApp(send: SlackSend = async () => { throw new Error('테스트에서는 Slack으로 보내지 않는다'); }): Promise<TestApp> {
+export async function startApp(
+  send: SlackSend = async () => { throw new Error('테스트에서는 Slack으로 보내지 않는다'); },
+  push: PushSend = async () => { throw new Error('테스트에서는 푸시 알림을 보내지 않는다'); },
+): Promise<TestApp> {
   const client = new pg.Client({ connectionString: `${server}/ilgam` });
   await client.connect();
   const found = await client.query("select 1 from pg_database where datname = 'ilgam_test'");
@@ -31,7 +35,7 @@ export async function startApp(send: SlackSend = async () => { throw new Error('
   const db = await openDb(config.databaseUrl);
   await db.execute(sql`truncate users, sessions, account_links, projects, project_members, project_statuses, project_types, tasks, holidays, activity_logs cascade`);
   await db.$client.end();
-  const app = await createApp(config, false, send);
+  const app = await createApp(config, false, send, push);
   await app.init();
   return { app, db: app.get<Db>(DB) };
 }

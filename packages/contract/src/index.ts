@@ -116,6 +116,16 @@ export const searchQuery = z.object({
   state: z.enum(['open', 'done']).optional(),
   cursor: z.string().max(500).optional(),
 });
+/** 푸시 알림을 보내 주는 곳. 서버가 이 주소로 요청을 보내므로 브라우저 회사의 주소만 받는다. */
+const PUSH_HOSTS = /(^|\.)(fcm\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com|push\.apple\.com)$/;
+const pushEndpoint = z.string().max(1000).refine((value) => {
+  const url = URL.canParse(value) ? new URL(value) : null;
+  return !!url && url.protocol === 'https:' && !url.username && !url.password && PUSH_HOSTS.test(url.hostname);
+}, '알림을 받을 수 없는 주소입니다.');
+const pushKey = (min: number, max: number) => z.string().regex(new RegExp(`^[A-Za-z0-9_-]{${min},${max}}$`), '잘못된 값입니다.');
+/** 브라우저가 만들어 준, 이 기기로 알림을 보내는 데 쓰는 값 */
+export const pushSubscriptionBody = z.object({ endpoint: pushEndpoint, keys: z.object({ p256dh: pushKey(80, 100), auth: pushKey(16, 40) }) });
+export const pushUnsubscribeBody = z.object({ endpoint: z.string().max(1000) });
 export const commentBody = z.object({ body: required('댓글을', 5000) });
 export const cursorQuery = z.object({ cursor: z.string().max(500).optional() });
 
@@ -135,6 +145,7 @@ export type SlackBody = z.input<typeof slackBody>;
 export type CreateTaskBody = z.input<typeof createTaskBody>;
 export type UpdateTaskBody = z.input<typeof updateTaskBody>;
 export type CommentBody = z.input<typeof commentBody>;
+export type PushSubscriptionBody = z.input<typeof pushSubscriptionBody>;
 
 export type Role = 'manager' | 'member';
 export type StatusKind = 'todo' | 'in_progress' | 'done' | 'custom';
@@ -150,6 +161,7 @@ export type ErrorCode =
   | 'LINK_EXPIRED'
   | 'TOO_MANY_ATTEMPTS'
   | 'SLACK_FAILED'
+  | 'PUSH_FAILED'
   | 'INTERNAL';
 
 export interface ApiErrorBody { code: ErrorCode; message: string; fields?: Record<string, string> }
@@ -219,6 +231,10 @@ export interface Comment {
   canEdit: boolean;
   canDelete: boolean;
 }
+/** 푸시 알림 구독에 쓰는 서버의 공개 키 */
+export interface PushKey { publicKey: string }
+/** 기기에 보내는 알림. url은 눌렀을 때 열 화면의 경로다. */
+export interface PushMessage { title: string; body: string; url: string }
 export interface Change { field: string; from: string | null; to: string | null }
 /** 새 소식. count는 마지막으로 확인한 뒤 다른 사람이 바꾼 것의 수(100까지만 센다), seenId는 마지막으로 확인한 이력의 번호 */
 export interface Unread { count: number; seenId: number }
