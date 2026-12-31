@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "users_single_admin" ON "users" USING btree ("is_admin") WHERE "users"."is_admin";
