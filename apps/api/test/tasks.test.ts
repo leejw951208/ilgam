@@ -55,6 +55,7 @@ describe('등록', () => {
     const res = await hana.client.post('/tasks', { title: ' ', dueDate: '2027-02-30' }).expect(400);
     expect(res.body).toMatchObject({ code: 'VALIDATION_FAILED', fields: { title: '제목을 입력하세요.' } });
     expect(res.body.fields).toHaveProperty('dueDate');
+    expect((await hana.client.post('/tasks', { title: '가\0나' }).expect(400)).body.fields).toHaveProperty('title');
     // 모양은 맞지만 DB에 없는 0년
     expect((await hana.client.post('/tasks', { title: 'x', dueDate: '0000-01-01' }).expect(400)).body.fields).toHaveProperty('dueDate');
   });

@@ -131,6 +131,20 @@ export const tasks = pgTable('tasks', {
   index().on(t.createdAt.desc().nullsFirst(), t.id.desc().nullsFirst()),
 ]);
 
+/** 업무에 단 댓글. 업무를 완전히 지우면 함께 지워진다. */
+export const comments = pgTable('comments', {
+  id: id(),
+  taskId: uuid('task_id').notNull().references(() => tasks.id, { onDelete: 'cascade' }),
+  authorId: uuid('author_id').notNull().references(() => users.id),
+  body: text('body').notNull(),
+  createdAt: createdAt(),
+  // 고친 적이 있으면 마지막으로 고친 때
+  editedAt: time('edited_at'),
+}, (t) => [
+  // 업무의 댓글을 최근에 쓴 순으로 읽고, 업무마다 몇 개인지 센다.
+  index().on(t.taskId, t.createdAt.desc().nullsFirst(), t.id.desc().nullsFirst()),
+]);
+
 /** 관리자가 추가한 임시공휴일 */
 export const holidays = pgTable('holidays', {
   id: id(),
