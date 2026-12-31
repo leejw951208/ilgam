@@ -52,6 +52,8 @@ export class BundlesController {
     return { items: rows.map((row) => toBundle(row, counts.get(row.id))), all, none: counts.get(null) ?? empty() };
   }
 
+  /** 지우지 않고 더하기만 하는 일이라 개인 토큰으로도 만들 수 있다. 고치기와 삭제는 화면에서만 한다. */
+  @TokenAllowed()
   @Post()
   async create(
     @User() user: CurrentUser, @Param('projectId', IdPipe) projectId: string, @Body(new ZodPipe(bundleBody)) body: BundleBody,

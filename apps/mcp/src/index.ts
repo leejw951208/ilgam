@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 일감의 업무를 Claude Code 같은 MCP 클라이언트에서 읽고 쓰게 하는 서버.
 // 표준 입출력으로 말하므로, 화면에 찍을 말은 모두 stderr로 보낸다(stdout은 MCP 메시지 전용).
-import { type ApiErrorBody, type BundleList, type Comment, type Me, type Page, type ProjectDetail, type ProjectSummary, type Task, TASK_KEY } from '@ilgam/contract';
+import { type ApiErrorBody, type Bundle, type BundleList, type Comment, type Me, type Page, type ProjectDetail, type ProjectSummary, type Task, TASK_KEY } from '@ilgam/contract';
 import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod';
@@ -75,7 +75,7 @@ const taskIdOf = async (ref: string) => (TASK_KEY.test(ref) ? (await api<Task>(`
 const READ = { readOnlyHint: true, openWorldHint: false } as const;
 const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const;
 
-const server = new McpServer({ name: 'ilgam', version: '0.3.0' });
+const server = new McpServer({ name: 'ilgam', version: '0.4.0' });
 
 server.registerTool('whoami', {
   title: '내 계정', description: '이 토큰의 주인이 누구인지 본다. 담당자를 "나"로 정하려면 여기서 받은 id를 쓴다.', inputSchema: z.object({}), annotations: READ,
@@ -99,6 +99,19 @@ server.registerTool('get_project', {
     members: project.members.map((member) => ({ id: member.id, name: member.name, role: member.role })),
     bundles: bundles.items.map((bundle) => ({ id: bundle.id, name: bundle.name })),
   };
+}));
+
+server.registerTool('create_bundle', {
+  title: '묶음 만들기', description: '프로젝트에 묶음(관련 업무를 모은 것, Jira의 에픽)을 만든다. 받은 id를 create_task나 update_task의 bundleId에 넣어 업무를 묶음에 넣는다. 같은 이름의 묶음은 만들 수 없으니 get_project로 먼저 있는지 본다. 묶음의 이름을 고치거나 삭제하는 것은 일감 화면에서만 한다.',
+  inputSchema: z.object({
+    projectId: id('묶음을 만들 프로젝트'),
+    name: z.string().min(1).max(50).describe('묶음 이름'),
+    description: z.string().max(2000).optional().describe('설명'),
+  }),
+  annotations: WRITE,
+}, ({ projectId, ...body }) => reply(async () => {
+  const bundle = await api<Bundle>(`/projects/${projectId}/bundles`, 'POST', body);
+  return { id: bundle.id, name: bundle.name, description: bundle.description, url: `${base}/projects/${projectId}?bundle=${bundle.id}` };
 }));
 
 server.registerTool('list_my_tasks', {

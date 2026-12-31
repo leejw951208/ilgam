@@ -82,8 +82,14 @@ describe('토큰으로 부르기', () => {
     expect((await api.get('/tasks/search?q=' + encodeURIComponent('토큰으로')).expect(200)).body.items).toHaveLength(1);
     expect((await api.get('/tasks?assignee=me&done=true').expect(200)).body.items.map((x: Task) => x.id)).toContain(task.id);
     expect((await api.get(`/tasks/${task.id}/activities`).expect(200)).body.items[0].actor.id).toBe(hana.id);
+    // 묶음을 만들고, 만든 묶음에 업무를 넣는다. 같은 이름은 만들지 못한다.
+    const bundle = (await api.post(`/projects/${a.id}/bundles`, { name: '토큰으로 만든 묶음', description: '설명' }).expect(201)).body;
+    expect(bundle).toMatchObject({ name: '토큰으로 만든 묶음', description: '설명' });
+    expect((await api.patch(`/tasks/${task.id}`, { bundleId: bundle.id }).expect(200)).body.bundle).toEqual({ id: bundle.id, name: '토큰으로 만든 묶음' });
+    expect((await api.post(`/projects/${a.id}/bundles`, { name: '토큰으로 만든 묶음' }).expect(400)).body.fields).toHaveProperty('name');
     // 속하지 않은 전체 공개 프로젝트에는 등록하지 못한다.
     await api.post('/tasks', { title: 'x', projectId: open.id }).expect(403);
+    await api.post(`/projects/${open.id}/bundles`, { name: 'x' }).expect(403);
     // 마지막으로 쓴 때가 남는다.
     expect(((await hana.client.get('/tokens').expect(200)).body.items as ApiToken[])[0]!.lastUsedAt).not.toBeNull();
   });
@@ -110,11 +116,12 @@ describe('토큰으로 부르기', () => {
     const api = withToken(token);
     const task: Task = (await api.post('/tasks', { title: '지워지면 안 됨', projectId: a.id }).expect(201)).body;
     const comment = (await api.post(`/tasks/${task.id}/comments`, { body: '댓글' }).expect(201)).body;
+    const bundle = (await admin.post(`/projects/${a.id}/bundles`, { name: '토큰으로 못 고칠 묶음' }).expect(201)).body;
     const denied = [
       api.delete(`/comments/${comment.id}`), api.patch(`/comments/${comment.id}`, { body: 'x' }),
       api.post(`/tasks/${task.id}/restore`), api.delete(`/tasks/${task.id}/permanent`), api.get(`/tasks/${task.id}/files`),
       api.post('/projects', { key: key(), name: 'x' }), api.patch(`/projects/${a.id}`, { name: 'x' }), api.delete(`/projects/${a.id}`), api.get('/projects/archived'),
-      api.put(`/projects/${a.id}/members/${hana.id}`, { role: 'manager' }), api.post(`/projects/${a.id}/bundles`, { name: 'x' }),
+      api.put(`/projects/${a.id}/members/${hana.id}`, { role: 'manager' }), api.patch(`/projects/${a.id}/bundles/${bundle.id}`, { name: 'x' }), api.delete(`/projects/${a.id}/bundles/${bundle.id}`),
       api.post(`/projects/${a.id}/statuses`, { name: 'x' }), api.get(`/projects/${a.id}/slack`),
       api.get('/users'), api.delete(`/users/${hana.id}`), api.post('/invites', {}), api.get('/activities'), api.get('/news'),
       api.get('/tokens'), api.post('/tokens', { name: 'x' }), api.delete(`/tokens/${id}`),

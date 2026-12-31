@@ -35930,7 +35930,7 @@ var taskRef = union([uuid2(), string2().regex(TASK_KEY)]).describe("\uC5C5\uBB34
 var taskIdOf = async (ref) => TASK_KEY.test(ref) ? (await api(`/tasks/${ref}`)).id : ref;
 var READ = { readOnlyHint: true, openWorldHint: false };
 var WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
-var server = new McpServer({ name: "ilgam", version: "0.3.0" });
+var server = new McpServer({ name: "ilgam", version: "0.4.0" });
 server.registerTool("whoami", {
   title: "\uB0B4 \uACC4\uC815",
   description: '\uC774 \uD1A0\uD070\uC758 \uC8FC\uC778\uC774 \uB204\uAD6C\uC778\uC9C0 \uBCF8\uB2E4. \uB2F4\uB2F9\uC790\uB97C "\uB098"\uB85C \uC815\uD558\uB824\uBA74 \uC5EC\uAE30\uC11C \uBC1B\uC740 id\uB97C \uC4F4\uB2E4.',
@@ -35964,6 +35964,19 @@ server.registerTool("get_project", {
     members: project.members.map((member) => ({ id: member.id, name: member.name, role: member.role })),
     bundles: bundles.items.map((bundle) => ({ id: bundle.id, name: bundle.name }))
   };
+}));
+server.registerTool("create_bundle", {
+  title: "\uBB36\uC74C \uB9CC\uB4E4\uAE30",
+  description: "\uD504\uB85C\uC81D\uD2B8\uC5D0 \uBB36\uC74C(\uAD00\uB828 \uC5C5\uBB34\uB97C \uBAA8\uC740 \uAC83, Jira\uC758 \uC5D0\uD53D)\uC744 \uB9CC\uB4E0\uB2E4. \uBC1B\uC740 id\uB97C create_task\uB098 update_task\uC758 bundleId\uC5D0 \uB123\uC5B4 \uC5C5\uBB34\uB97C \uBB36\uC74C\uC5D0 \uB123\uB294\uB2E4. \uAC19\uC740 \uC774\uB984\uC758 \uBB36\uC74C\uC740 \uB9CC\uB4E4 \uC218 \uC5C6\uC73C\uB2C8 get_project\uB85C \uBA3C\uC800 \uC788\uB294\uC9C0 \uBCF8\uB2E4. \uBB36\uC74C\uC758 \uC774\uB984\uC744 \uACE0\uCE58\uAC70\uB098 \uC0AD\uC81C\uD558\uB294 \uAC83\uC740 \uC77C\uAC10 \uD654\uBA74\uC5D0\uC11C\uB9CC \uD55C\uB2E4.",
+  inputSchema: object({
+    projectId: id("\uBB36\uC74C\uC744 \uB9CC\uB4E4 \uD504\uB85C\uC81D\uD2B8"),
+    name: string2().min(1).max(50).describe("\uBB36\uC74C \uC774\uB984"),
+    description: string2().max(2e3).optional().describe("\uC124\uBA85")
+  }),
+  annotations: WRITE
+}, ({ projectId, ...body }) => reply(async () => {
+  const bundle = await api(`/projects/${projectId}/bundles`, "POST", body);
+  return { id: bundle.id, name: bundle.name, description: bundle.description, url: `${base}/projects/${projectId}?bundle=${bundle.id}` };
 }));
 server.registerTool("list_my_tasks", {
   title: "\uB0B4 \uC5C5\uBB34",
