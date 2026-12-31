@@ -1,8 +1,8 @@
 'use client';
 
-import type { Bundle, Me, StatusCounts } from '@ilgam/contract';
+import type { Bundle, Me, ProjectDetail, StatusCounts } from '@ilgam/contract';
 import Link from 'next/link';
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { isComposingEnter } from '@/lib/ime';
@@ -29,7 +29,8 @@ export function Sidebar({ me }: { me: Me }) {
       <nav aria-label="주 메뉴" className="mt-[18px] flex min-h-0 flex-1 flex-col">
         <Link href="/" aria-current={path === '/' ? 'page' : undefined} className={item(path === '/')}>내 업무</Link>
         <Link href="/search" aria-current={path === '/search' ? 'page' : undefined} className={item(path === '/search')}>검색</Link>
-        <ProjectSwitch key={path} name={project?.name} projects={projects ?? []} />
+        <h2 className="shrink-0 pt-4 pr-4 pb-1.5 pl-2.5 text-[13px] font-semibold text-muted">프로젝트</h2>
+        <ProjectSwitch key={path} name={project?.name} projects={projects ?? []} canCreate={me.isAdmin} />
         {project && <Bundles projectId={project.id} canEdit={project.canEdit} />}
         <Link href="/settings" aria-current={path === '/settings' ? 'page' : undefined} className={`mt-auto shrink-0 gap-[9px] ${item(path === '/settings')}`}>
           <Avatar name={me.name} mine /><span className="min-w-0 flex-1 truncate font-semibold">{me.name}</span><span className="text-[13px] font-normal text-muted">설정</span>
@@ -98,7 +99,36 @@ function AddBundle({ projectId }: { projectId: string }) {
   );
 }
 
-function ProjectSwitch({ name, projects }: { name?: string; projects: { id: string; name: string }[] }) {
+/** 프로젝트 선택 상자 안에서 이름만 적어 새 프로젝트를 만든다. 만들면 그 프로젝트로 간다. */
+function NewProject() {
+  const router = useRouter();
+  const [writing, setWriting] = useState(false);
+  const [name, setName] = useState('');
+  const create = useSave((body: { name: string }) => api<ProjectDetail>('/projects', 'POST', body), 'projects');
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (name.trim() && !create.isPending) create.mutate({ name }, { onSuccess: (project) => router.push(`/projects/${project.id}`) });
+  };
+  if (!writing) {
+    return (
+      <button type="button" className="flex min-h-[34px] w-full items-center gap-2 rounded px-2.5 text-left font-semibold hover:bg-now-soft" onClick={() => setWriting(true)}>
+        <Icon name="plus" className="size-3.5" />새 프로젝트
+      </button>
+    );
+  }
+  return (
+    <form onSubmit={submit} className="p-1">
+      <input
+        autoFocus aria-label="새 프로젝트 이름" placeholder="프로젝트 이름을 적고 Enter" maxLength={50} className="h-9 w-full rounded-md border border-edge bg-surface px-2.5"
+        value={name} onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => { if (isComposingEnter({ key: e.key, keyCode: e.keyCode, isComposing: e.nativeEvent.isComposing })) e.preventDefault(); }}
+      />
+      <ErrorText error={create.error} />
+    </form>
+  );
+}
+
+function ProjectSwitch({ name, projects, canCreate }: { name?: string; projects: { id: string; name: string }[]; canCreate: boolean }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -112,14 +142,17 @@ function ProjectSwitch({ name, projects }: { name?: string; projects: { id: stri
   }, [open]);
   const link = 'flex min-h-[34px] items-center rounded px-2.5 font-medium hover:bg-now-soft';
   return (
-    <div ref={box} className="relative mt-4 mr-3 shrink-0">
+    <div ref={box} className="relative mr-3 shrink-0">
       <button ref={button} type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex h-[42px] w-full items-center gap-2 rounded-md border border-edge bg-mist px-2.5 text-left text-[15px] font-bold tracking-[-0.015em] hover:bg-surface">
         <span className="sr-only">프로젝트 바꾸기, 지금 </span><span className="min-w-0 flex-1 truncate">{name ?? '프로젝트 없음'}</span><Icon name="updown" />
       </button>
       {open && (
         <div className="absolute inset-x-0 top-full z-10 mt-1 max-h-96 overflow-y-auto rounded-md border border-edge bg-surface p-1 shadow-lg">
           <ul>{projects.map((p) => <li key={p.id}><Link href={`/projects/${p.id}`} className={link}>{p.name}</Link></li>)}</ul>
-          <Link href="/projects" className={`${link} text-[13px] text-muted ${projects.length ? 'mt-1 border-t border-line' : ''}`}>모든 프로젝트</Link>
+          <div className={projects.length ? 'mt-1 border-t border-line pt-1' : ''}>
+            {canCreate && <NewProject />}
+            <Link href="/projects" className={`${link} text-muted`}>모든 프로젝트 보기</Link>
+          </div>
         </div>
       )}
     </div>
