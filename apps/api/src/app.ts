@@ -19,6 +19,7 @@ import { ProjectsController } from './projects/projects.controller.js';
 import { SlackController } from './projects/slack.controller.js';
 import { SLACK_SEND, sendToSlack, type SlackSend } from './projects/slack-send.js';
 import { SlackService } from './projects/slack.service.js';
+import { CommentsController } from './tasks/comments.controller.js';
 import { TasksController } from './tasks/tasks.controller.js';
 
 @Module({})
@@ -28,7 +29,7 @@ export class AppModule implements OnApplicationShutdown {
   static register(config: Config, send: SlackSend): DynamicModule {
     return {
       module: AppModule,
-      controllers: [AuthController, UsersController, ProjectsController, BundlesController, OptionsController, SlackController, NewsController, TasksController, HolidaysController],
+      controllers: [AuthController, UsersController, ProjectsController, BundlesController, OptionsController, SlackController, NewsController, TasksController, CommentsController, HolidaysController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DB, useFactory: () => openDb(config.databaseUrl) },

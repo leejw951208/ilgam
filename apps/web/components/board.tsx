@@ -363,7 +363,7 @@ function People({ project, meId, rows, who, choose, room }: PeopleProps) {
     const pressed = who === id;
     return (
       <button
-        key={id ?? 'none'} type="button" aria-pressed={pressed} onClick={() => choose(id)}
+        key={id === undefined ? 'all' : id ?? 'none'} type="button" aria-pressed={pressed} onClick={() => choose(id)}
         aria-label={`${name}, 업무 ${total}개, ${counts.map((c) => `${c.name} ${c.n}`).join(', ')}`}
         className={`relative min-w-0 pt-1 pb-3.5 text-left after:absolute after:right-2.5 after:bottom-0 after:left-0 after:h-[3px] hover:after:bg-[#c4c2be] ${pressed ? 'after:bg-accent hover:after:bg-accent' : ''}`}
       >
@@ -502,7 +502,7 @@ function Card({ task, project, today, showBundle, open, busy, moveTo, onDrag, on
   return (
     <li {...drag} className={`relative shrink-0 rounded border bg-surface px-3 py-[9px] ${open ? 'border-accent shadow-[inset_0_0_0_1px_var(--color-accent)]' : 'border-[#c4c2be] hover:border-accent'} ${busy ? 'opacity-40' : ''}`}>
       <div className="flex items-start justify-between gap-1.5">{title('font-semibold')}{status('right', '-mt-[3px] -mr-[5px]')}</div>
-      <div className="mt-1 flex gap-3 text-muted"><TypeLabel name={task.type.name} />{showBundle && task.bundle && <span className="truncate">{task.bundle.name}</span>}</div>
+      <div className="mt-1 flex gap-3 text-muted"><TypeLabel name={task.type.name} />{showBundle && task.bundle && <span className="truncate">{task.bundle.name}</span>}{task.commentCount > 0 && <span className="ml-auto shrink-0">댓글 {task.commentCount}</span>}</div>
       <div className="mt-[7px] flex items-center justify-between gap-2 whitespace-nowrap text-muted">
         <span className={`flex items-center gap-[5px] ${late ? 'font-bold text-late' : task.dueDate === today ? 'font-bold text-ink' : ''}`}>{late && <Icon name="flag" />}{due}</span>
         <span className="flex min-w-0 items-center gap-1.5">

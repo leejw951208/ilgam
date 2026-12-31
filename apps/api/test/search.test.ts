@@ -21,7 +21,11 @@ beforeAll(async () => {
 });
 afterAll(() => t.app.close());
 
-const create = async (body: object, c: Client = duri.client) => (await c.post('/tasks', body).expect(201)).body as Task;
+// 순서를 확인하는 테스트가 많다. 등록한 때가 밀리초까지 같으면 순서가 정해지지 않으므로 조금 띄운다.
+const create = async (body: object, c: Client = duri.client) => {
+  await new Promise((resolve) => setTimeout(resolve, 2));
+  return (await c.post('/tasks', body).expect(201)).body as Task;
+};
 const search = async (query: Record<string, string>, c: Client = hana.client) =>
   (await c.get(`/tasks/search?${new URLSearchParams(query)}`).expect(200)).body as { items: Task[]; nextCursor: string | null };
 const titles = async (query: Record<string, string>, c: Client = hana.client) => (await search(query, c)).items.map((task) => task.title);

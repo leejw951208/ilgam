@@ -11,6 +11,7 @@ import { isComposingEnter } from '@/lib/ime';
 import { useBundles, useMe, useProject, useRemoveTask, useTask, useUpdateTask } from '@/lib/queries';
 import { useDraft } from '@/lib/use-draft';
 import { ActivityList } from './activity-list';
+import { Comments } from './comments';
 import { DateField } from './date-field';
 import { Avatar, Icon, TypeMark } from './marks';
 import { StatusRail } from './status';
@@ -58,6 +59,8 @@ export function TaskDetail({ id, onClose, flush = false }: { id: string; onClose
           {task && (
             <>
               <Detail key={id} task={task} />
+              <h2 className={SECTION}>댓글{task.commentCount > 0 && <span className="ml-1.5 font-medium text-muted">{task.commentCount}</span>}</h2>
+              <Comments key={`comments-${id}`} task={task} />
               <h2 className={SECTION}>변경 이력</h2>
               <ActivityList path={`/tasks/${id}/activities`} />
             </>

@@ -3,9 +3,9 @@ import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, or, type 
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import type { CurrentUser } from '../accounts/sessions.js';
-import { badCursor, decodeCursor, encodeCursor, PAGE_SIZE } from '../common/cursor.js';
+import { badCursor, cursorTime, decodeCursor, encodeCursor, notYearZero, PAGE_SIZE } from '../common/cursor.js';
 import type { Executor } from '../db/db.js';
-import { bundles, projectMembers, projects, projectStatuses, projectTypes, tasks, users } from '../db/schema.js';
+import { bundles, comments, projectMembers, projects, projectStatuses, projectTypes, tasks, users } from '../db/schema.js';
 
 const myMembership = alias(projectMembers, 'my_membership');
 const assigneeMembership = alias(projectMembers, 'assignee_membership');
@@ -23,6 +23,7 @@ function select(db: Executor, user: CurrentUser) {
       assigneeRole: assigneeMembership.role,
       deleterName: deleter.name,
       myRole: myMembership.role,
+      commentCount: sql<number>`(select count(*)::int from ${comments} where ${comments.taskId} = ${tasks.id})`,
     })
     .from(tasks)
     .innerJoin(projects, eq(projects.id, tasks.projectId))
@@ -40,7 +41,7 @@ type Row = Awaited<ReturnType<typeof select>>[number];
 
 const visible = (user: CurrentUser) => (user.isAdmin ? undefined : or(isNotNull(myMembership.role), eq(projects.isPublic, true)));
 
-const toTask = (user: CurrentUser, { task, project, type, status, bundleName, assigneeName, assigneeRole, deleterName, myRole }: Row): Task => ({
+const toTask = (user: CurrentUser, { task, project, type, status, bundleName, assigneeName, assigneeRole, deleterName, myRole, commentCount }: Row): Task => ({
   id: task.id,
   title: task.title,
   description: task.description,
@@ -57,6 +58,7 @@ const toTask = (user: CurrentUser, { task, project, type, status, bundleName, as
   updatedAt: task.updatedAt.toISOString(),
   deletedAt: task.deletedAt?.toISOString() ?? null,
   deletedBy: task.deletedBy ? { id: task.deletedBy, name: deleterName! } : null,
+  commentCount,
   canEdit: user.isAdmin || myRole !== null,
 });
 
@@ -66,9 +68,6 @@ export async function findTask(db: Executor, user: CurrentUser, id: string): Pro
   return row ? toTask(user, row) : null;
 }
 
-// PostgreSQL에는 0년이 없다. 손으로 만든 목록 위치의 0000년이 DB 오류가 되지 않게 여기서 거른다.
-const notYearZero = (value: string) => !value.startsWith('0000');
-const cursorTime = z.iso.datetime().refine(notYearZero);
 const openCursor = z.tuple([z.iso.date().refine(notYearZero).nullable(), cursorTime, z.uuid()]);
 // 완료 목록, 휴지통, 검색이 함께 쓴다.
 const timeCursor = z.tuple([cursorTime, z.uuid()]);

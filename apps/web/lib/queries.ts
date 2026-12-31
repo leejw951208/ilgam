@@ -1,5 +1,5 @@
 import type {
-  Activity, BoardSummary, BundleList, Unread, CreateTaskBody, Holiday, Invite, Me, Page, ProjectDetail, ProjectSummary, Task, UpdateTaskBody, User,
+  Activity, BoardSummary, BundleList, Comment, Unread, CreateTaskBody, Holiday, Invite, Me, Page, ProjectDetail, ProjectSummary, Task, UpdateTaskBody, User,
 } from '@ilgam/contract';
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
@@ -85,6 +85,9 @@ export const useUnread = () =>
 
 /** path 예: /activities, /projects/:id/activities, /tasks/:id/activities */
 export const useActivities = (path: string) => usePages<Activity>(['activities', path], path);
+
+/** 업무의 댓글. 최근에 쓴 것부터 50건씩 읽는다. 쓰거나 지우면 업무의 댓글 수도 바뀌므로 업무와 같은 열쇠 아래에 둔다. */
+export const useComments = (taskId: string) => usePages<Comment>(['tasks', 'comments', taskId], `/tasks/${taskId}/comments`);
 
 export function useCreateTask() {
   const client = useQueryClient();

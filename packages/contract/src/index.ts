@@ -1,7 +1,12 @@
 import { z } from 'zod';
 
+/** DB가 글에 받지 못하는 글자(NUL)는 여기서 거른다. */
+const storable = (value: string) => !value.includes('\u0000');
+const UNSTORABLE = '쓸 수 없는 글자가 들어 있습니다.';
 const required = (label: string, max: number) =>
-  z.string({ error: `${label} 입력하세요.` }).trim().min(1, `${label} 입력하세요.`).max(max, `${max}자까지 입력할 수 있습니다.`);
+  z.string({ error: `${label} 입력하세요.` }).trim().min(1, `${label} 입력하세요.`).max(max, `${max}자까지 입력할 수 있습니다.`).refine(storable, UNSTORABLE);
+/** 비워도 되는 긴 글 */
+const free = (max: number) => z.string().max(max, `${max}자까지 입력할 수 있습니다.`).refine(storable, UNSTORABLE);
 const uuid = z.uuid('잘못된 값입니다.');
 // DB에는 0년이 없어 0000년은 받지 않는다.
 const date = z.iso.date('날짜 형식이 올바르지 않습니다.').refine((value) => !value.startsWith('0000'), '날짜 형식이 올바르지 않습니다.');
@@ -29,23 +34,23 @@ export const createInviteBody = z.object({ projectIds: z.array(uuid).max(100).de
 
 export const createProjectBody = z.object({
   name: required('프로젝트 이름을', 50),
-  description: z.string().max(2000, '2000자까지 입력할 수 있습니다.').default(''),
+  description: free(2000).default(''),
   isPublic: z.boolean().default(false),
 });
 export const updateProjectBody = z.object({
   name: required('프로젝트 이름을', 50).optional(),
-  description: z.string().max(2000, '2000자까지 입력할 수 있습니다.').optional(),
+  description: free(2000).optional(),
   isPublic: z.boolean().optional(),
 });
 export const memberBody = z.object({ role: z.enum(['manager', 'member']) });
 
 export const bundleBody = z.object({
   name: required('묶음 이름을', 50),
-  description: z.string().max(2000, '2000자까지 입력할 수 있습니다.').default(''),
+  description: free(2000).default(''),
 });
 export const updateBundleBody = z.object({
   name: required('묶음 이름을', 50).optional(),
-  description: z.string().max(2000, '2000자까지 입력할 수 있습니다.').optional(),
+  description: free(2000).optional(),
 });
 
 /** 관리자가 추가하는 임시공휴일 */
@@ -79,7 +84,7 @@ export const createTaskBody = z.object({
 });
 export const updateTaskBody = z.object({
   title: required('제목을', 200).optional(),
-  description: z.string().max(20000, '20000자까지 입력할 수 있습니다.').optional(),
+  description: free(20000).optional(),
   typeId: uuid.optional(),
   statusId: uuid.optional(),
   /** 현황판에서 이 업무 바로 앞에 놓는다. null이면 칸 맨 아래에 놓는다. */
@@ -104,13 +109,14 @@ export const taskQuery = z.object({
 /** 볼 수 있는 모든 프로젝트에서 업무를 찾는 조건. 최근에 등록한 순으로 주고, 휴지통의 업무는 찾지 않는다. */
 export const searchQuery = z.object({
   /** 제목이나 설명에 든 글자. 띄어 쓴 낱말은 모두 들어 있어야 한다. 비우면 조건에 맞는 업무를 모두 준다. */
-  q: z.string().trim().max(100, '100자까지 입력할 수 있습니다.').refine((value) => !value.includes('\u0000'), '쓸 수 없는 글자가 들어 있습니다.').optional(),
+  q: z.string().trim().max(100, '100자까지 입력할 수 있습니다.').refine(storable, UNSTORABLE).optional(),
   projectId: uuid.optional(),
   ...boardFilter,
   /** open은 남은 업무, done은 완료한 업무. 비우면 둘 다 준다. */
   state: z.enum(['open', 'done']).optional(),
   cursor: z.string().max(500).optional(),
 });
+export const commentBody = z.object({ body: required('댓글을', 5000) });
 export const cursorQuery = z.object({ cursor: z.string().max(500).optional() });
 
 export type LoginBody = z.input<typeof loginBody>;
@@ -128,6 +134,7 @@ export type OptionBody = z.input<typeof optionBody>;
 export type SlackBody = z.input<typeof slackBody>;
 export type CreateTaskBody = z.input<typeof createTaskBody>;
 export type UpdateTaskBody = z.input<typeof updateTaskBody>;
+export type CommentBody = z.input<typeof commentBody>;
 
 export type Role = 'manager' | 'member';
 export type StatusKind = 'todo' | 'in_progress' | 'done' | 'custom';
@@ -197,7 +204,20 @@ export interface Task {
   /** 휴지통에 있을 때만 값이 있다. */
   deletedAt: string | null;
   deletedBy: { id: string; name: string } | null;
+  /** 달린 댓글 수 */
+  commentCount: number;
   canEdit: boolean;
+}
+/** 업무에 단 댓글. 쓴 사람이 고치고 지우며, 프로젝트 관리자는 남의 댓글도 지울 수 있다. */
+export interface Comment {
+  id: string;
+  body: string;
+  author: { id: string; name: string };
+  createdAt: string;
+  /** 고친 적이 있으면 마지막으로 고친 때 */
+  editedAt: string | null;
+  canEdit: boolean;
+  canDelete: boolean;
 }
 export interface Change { field: string; from: string | null; to: string | null }
 /** 새 소식. count는 마지막으로 확인한 뒤 다른 사람이 바꾼 것의 수(100까지만 센다), seenId는 마지막으로 확인한 이력의 번호 */
