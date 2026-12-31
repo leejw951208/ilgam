@@ -4,6 +4,7 @@ import type { ProjectDetail } from '@ilgam/contract';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
+import { ArchivedProjects } from '@/components/project-archive';
 import { ErrorText, Loadable } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useMe, useProjects, useSave } from '@/lib/queries';
@@ -31,6 +32,7 @@ export default function ProjectsPage() {
           ))}
         </ul>
       </Loadable>
+      {me?.isAdmin && <ArchivedProjects />}
     </>
   );
 }

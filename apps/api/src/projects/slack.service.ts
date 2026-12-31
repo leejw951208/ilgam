@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
-import { and, asc, eq, isNull, lt, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lt, or } from 'drizzle-orm';
 import { CONFIG, type Config } from '../config.js';
 import { DB, type Db } from '../db/db.js';
 import { projects, projectSlack, tasks, users } from '../db/schema.js';
@@ -64,7 +64,9 @@ export class SlackService implements OnApplicationBootstrap, OnModuleDestroy {
     this.track((async () => {
       const [row] = await this.db
         .select({ url: projectSlack.webhookUrl, name: projects.name })
-        .from(projectSlack).innerJoin(projects, eq(projects.id, projectSlack.projectId)).where(eq(projectSlack.projectId, projectId));
+        .from(projectSlack).innerJoin(projects, eq(projects.id, projectSlack.projectId))
+        // 보관한 프로젝트의 일은 알리지 않는다.
+        .where(and(eq(projectSlack.projectId, projectId), isNull(projects.archivedAt)));
       if (row) await this.send(row.url, text(plain(row.name)));
     })());
   }
@@ -76,7 +78,8 @@ export class SlackService implements OnApplicationBootstrap, OnModuleDestroy {
     // 보내기 전에 표시한다. 서버를 다시 켜거나 두 번 확인해도 한 번만 보낸다.
     const claimed = await this.db
       .update(projectSlack).set({ dueSentOn: today })
-      .where(or(isNull(projectSlack.dueSentOn), lt(projectSlack.dueSentOn, today)))
+      // 보관한 프로젝트는 건드리지 않는다. 같은 날 되돌리면 그때 보낸다.
+      .where(and(or(isNull(projectSlack.dueSentOn), lt(projectSlack.dueSentOn, today)), inArray(projectSlack.projectId, this.db.select({ id: projects.id }).from(projects).where(isNull(projects.archivedAt)))))
       .returning({ projectId: projectSlack.projectId });
     await Promise.all(claimed.map(async ({ projectId }) => {
       const due = await this.db

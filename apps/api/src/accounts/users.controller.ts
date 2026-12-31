@@ -36,7 +36,8 @@ export class UsersController {
       const [managed] = await this.db
         .select({ id: projectMembers.projectId })
         .from(projectMembers)
-        .where(and(eq(projectMembers.userId, user.id), eq(projectMembers.role, 'manager')))
+        .innerJoin(projects, eq(projects.id, projectMembers.projectId))
+        .where(and(eq(projectMembers.userId, user.id), eq(projectMembers.role, 'manager'), isNull(projects.archivedAt)))
         .limit(1);
       if (!managed) throw forbidden();
     }
@@ -84,7 +85,7 @@ export class UsersController {
         .from(accountLinks)
         .where(and(eq(accountLinks.kind, 'invite'), isNull(accountLinks.usedAt), gt(accountLinks.expiresAt, new Date())))
         .orderBy(desc(accountLinks.createdAt)),
-      this.db.select({ id: projects.id, name: projects.name }).from(projects),
+      this.db.select({ id: projects.id, name: projects.name }).from(projects).where(isNull(projects.archivedAt)),
     ]);
     return {
       items: links.map((link) => ({
@@ -102,7 +103,7 @@ export class UsersController {
     requireAdmin(user);
     const projectIds = [...new Set(body.projectIds)];
     return this.db.transaction(async (tx) => {
-      const found = projectIds.length ? await tx.select({ name: projects.name }).from(projects).where(inArray(projects.id, projectIds)) : [];
+      const found = projectIds.length ? await tx.select({ name: projects.name }).from(projects).where(and(inArray(projects.id, projectIds), isNull(projects.archivedAt))) : [];
       if (found.length !== projectIds.length) throw invalid({ projectIds: '없는 프로젝트가 있습니다.' });
       await record(tx, { action: 'invite.created', actorId: user.id, changes: found.map((p) => ({ field: 'project', from: null, to: p.name })) });
       return this.createLink(tx, { kind: 'invite', projectIds, createdBy: user.id, expiresAt: new Date(Date.now() + 7 * DAY) });
@@ -154,7 +155,11 @@ export class UsersController {
         const link = await this.useLink(tx, token);
         const [user] = await tx.insert(users).values({ loginId: body.loginId, name: body.name, passwordHash }).returning();
         await record(tx, { action: 'user.joined', actorId: user!.id });
-        for (const projectId of link.projectIds) {
+        // 초대한 뒤에 보관한 프로젝트에는 넣지 않는다. 관리자의 초대 목록에도 그 프로젝트는 보이지 않는다.
+        const open = link.projectIds.length
+          ? await tx.select({ id: projects.id }).from(projects).where(and(inArray(projects.id, link.projectIds), isNull(projects.archivedAt))).for('key share')
+          : [];
+        for (const { id: projectId } of open) {
           await tx.insert(projectMembers).values({ projectId, userId: user!.id, role: 'member' });
           await record(tx, {
             action: 'project.member_added', actorId: user!.id, projectId, changes: [{ field: 'member', from: null, to: user!.name }],

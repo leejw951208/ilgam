@@ -57,6 +57,8 @@ export class BundlesController {
   ): Promise<Bundle> {
     try {
       return await this.db.transaction(async (tx) => {
+        // 만드는 사이에 프로젝트가 보관되거나 지워지지 않게 잡는다.
+        await lockProject(tx, projectId, 'use');
         await projectAccess(tx, user, projectId, 'edit');
         const [row] = await tx.insert(bundles).values({ projectId, name: body.name, description: body.description, createdBy: user.id }).returning();
         await record(tx, { action: 'bundle.created', actorId: user.id, projectId, changes: [{ field: 'name', from: null, to: row!.name }] });

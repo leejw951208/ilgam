@@ -78,7 +78,7 @@ export class NewsController {
 
   /** 프로젝트 이력에 보이는 것 가운데, 내가 볼 수 있는 프로젝트의 것 */
   private visible(user: CurrentUser) {
-    return and(projectFeed, user.isAdmin ? undefined : or(isNotNull(projectMembers.role), eq(projects.isPublic, true)));
+    return and(projectFeed, isNull(projects.archivedAt), user.isAdmin ? undefined : or(isNotNull(projectMembers.role), eq(projects.isPublic, true)));
   }
 
   private async seenId(user: CurrentUser): Promise<number> {

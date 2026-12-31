@@ -313,7 +313,7 @@ export class TasksController {
       .select({ id: projects.id })
       .from(projects)
       .leftJoin(projectMembers, and(eq(projectMembers.projectId, projects.id), eq(projectMembers.userId, user.id)))
-      .where(user.isAdmin ? undefined : isNotNull(projectMembers.role))
+      .where(and(isNull(projects.archivedAt), user.isAdmin ? undefined : isNotNull(projectMembers.role)))
       .orderBy(asc(projects.createdAt));
     const chosen = editable.find((p) => p.id === user.lastProjectId) ?? editable[0];
     if (!chosen) throw invalid({ projectId: '업무를 등록할 수 있는 프로젝트가 없습니다. 관리자에게 요청하세요.' });

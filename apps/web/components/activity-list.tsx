@@ -24,6 +24,9 @@ const ACTIONS: Record<string, string> = {
   'bundle.created': '묶음을 만들었습니다',
   'bundle.deleted': '묶음을 삭제했습니다',
   'project.created': '프로젝트를 만들었습니다',
+  'project.archived': '프로젝트를 보관했습니다',
+  'project.restored': '보관한 프로젝트를 되돌렸습니다',
+  'project.purged': '프로젝트를 완전히 삭제했습니다',
   'project.member_added': '멤버를 넣었습니다',
   'project.member_role_changed': '역할을 바꿨습니다',
   'project.member_removed': '멤버를 뺐습니다',
@@ -43,7 +46,7 @@ const ACTIONS: Record<string, string> = {
 const FIELDS: Record<string, string> = {
   title: '제목', description: '설명', type: '유형', status: '상태', bundle: '묶음', assignee: '담당자', dueDate: '마감일',
   order: '순서', moved: '옮긴 업무',
-  name: '이름', visibility: '공개 범위', member: '멤버', role: '역할', user: '대상', project: '프로젝트', holiday: '날짜', file: '파일',
+  name: '이름', visibility: '공개 범위', member: '멤버', role: '역할', user: '대상', project: '프로젝트', holiday: '날짜', file: '파일', tasks: '함께 지운 업무 수',
 };
 
 /** 하나만 바꿨을 때 "상태를 바꿨습니다"처럼 쓴다. */

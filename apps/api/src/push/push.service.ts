@@ -128,7 +128,7 @@ export class PushService implements OnApplicationBootstrap, OnModuleDestroy {
         .from(users)
         .innerJoin(projects, eq(projects.id, projectId))
         .leftJoin(projectMembers, and(eq(projectMembers.projectId, projects.id), eq(projectMembers.userId, users.id)))
-        .where(and(eq(users.id, userId), isNull(users.deactivatedAt), sql`(${users.isAdmin} or ${projectMembers.role} is not null or ${projects.isPublic})`));
+        .where(and(eq(users.id, userId), isNull(users.deactivatedAt), isNull(projects.archivedAt), sql`(${users.isAdmin} or ${projectMembers.role} is not null or ${projects.isPublic})`));
       if (allowed) await this.toUser(userId, message);
     })());
   }
@@ -152,7 +152,7 @@ export class PushService implements OnApplicationBootstrap, OnModuleDestroy {
         .innerJoin(projects, eq(projects.id, tasks.projectId))
         .leftJoin(projectMembers, and(eq(projectMembers.projectId, tasks.projectId), eq(projectMembers.userId, user.id)))
         .where(and(
-          eq(tasks.assigneeId, user.id), eq(tasks.dueDate, tomorrow), isNull(tasks.completedAt), isNull(tasks.deletedAt),
+          eq(tasks.assigneeId, user.id), eq(tasks.dueDate, tomorrow), isNull(tasks.completedAt), isNull(tasks.deletedAt), isNull(projects.archivedAt),
           // 맡은 뒤에 프로젝트에서 빠져 더는 볼 수 없는 업무는 알리지 않는다.
           user.isAdmin ? undefined : sql`(${projectMembers.role} is not null or ${projects.isPublic})`,
         ))
