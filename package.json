@@ -10,7 +10,6 @@
     "build": "pnpm -r build",
     "test": "pnpm --filter @ilgam/contract build && pnpm -r test",
     "typecheck": "pnpm --filter @ilgam/contract build && pnpm -r typecheck",
-    "dev": "pnpm --filter @ilgam/contract build && pnpm --parallel --filter './apps/*' dev",
-    "mcp:add": "pnpm --filter @ilgam/contract build && pnpm --filter @ilgam/mcp build && node apps/mcp/register.mjs"
+    "dev": "pnpm --filter @ilgam/contract build && pnpm --parallel --filter './apps/*' dev"
   }
 }
