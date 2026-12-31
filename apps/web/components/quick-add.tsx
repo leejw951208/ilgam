@@ -2,19 +2,19 @@
 
 import type { Task } from '@ilgam/contract';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
 import { type FormEvent, useRef, useState } from 'react';
 import { isComposingEnter } from '@/lib/ime';
 import { useCreateTask, useMe, useProject, useProjects } from '@/lib/queries';
 import { DateField } from './date-field';
 import { Icon } from './marks';
+import { useTaskHref } from './task-screen';
 import { ErrorText } from './ui';
 
 export function QuickAdd({ projectId: fixedProjectId }: { projectId?: string }) {
   const { data: me } = useMe();
   const { data: projects } = useProjects();
   const create = useCreateTask();
-  const path = usePathname();
+  const href = useTaskHref();
   const titleInput = useRef<HTMLInputElement>(null);
   const sending = useRef(false);
   const [title, setTitle] = useState('');
@@ -100,7 +100,7 @@ export function QuickAdd({ projectId: fixedProjectId }: { projectId?: string }) 
       <div aria-live="polite">
         {create.error
           ? <div className="mt-2"><ErrorText error={create.error} /></div>
-          : added && <p className="mt-2 px-3.5">등록했습니다: <Link href={`${path}?task=${added.id}`} scroll={false} className="font-semibold underline underline-offset-4">{added.title}</Link></p>}
+          : added && <p className="mt-2 px-3.5">등록했습니다: <Link href={href(added.id)} scroll={false} className="font-semibold underline underline-offset-4">{added.title}</Link></p>}
       </div>
     </form>
   );

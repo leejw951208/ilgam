@@ -2,13 +2,14 @@
 
 import type { Task } from '@ilgam/contract';
 import Link from 'next/link';
-import { usePathname, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { daysLeft, formatDate, groupByDue, seoulDate } from '@/lib/dates';
 import { useTasks } from '@/lib/queries';
 import { useToday } from '@/lib/use-today';
 import { Icon, TypeLabel } from './marks';
 import { StatusRail, StatusSelect } from './status';
+import { useTaskHref } from './task-screen';
 import { Loadable, MoreButton } from './ui';
 
 type Filter = { projectId: string; bundleId?: string } | { assignee: 'me' };
@@ -18,8 +19,20 @@ type Show = 'project' | 'assignee';
 const COLS = 'grid-cols-[minmax(0,1fr)_auto] @2xl:grid-cols-[minmax(0,1fr)_76px_80px_216px] @5xl:grid-cols-[minmax(0,1fr)_88px_124px_132px_92px_296px]';
 const WIDE = 'hidden @5xl:block';
 
-function TaskRow({ task, show, today }: { task: Task; show: Show; today: string }) {
-  const path = usePathname();
+/** 열 제목. 좁으면 보이지 않는다. */
+export const TaskHeader = ({ show }: { show: Show }) => (
+  <div aria-hidden className={`hidden h-[38px] items-center ${COLS} text-[13px] font-medium text-quiet @2xl:grid`}>
+    <span className="pl-3.5">업무</span>
+    <span>유형</span>
+    <span className={WIDE}>{show === 'project' ? '프로젝트' : '담당자'}</span>
+    <span className={WIDE}>마감일</span>
+    <span>남은 기간</span>
+    <span>상태</span>
+  </div>
+);
+
+export function TaskRow({ task, show, today }: { task: Task; show: Show; today: string }) {
+  const href = useTaskHref();
   const open = useSearchParams().get('task') === task.id;
   const completed = task.completedAt && seoulDate(new Date(task.completedAt));
   const date = completed || task.dueDate;
@@ -29,7 +42,7 @@ function TaskRow({ task, show, today }: { task: Task; show: Show; today: string 
   return (
     <li className={`group relative grid ${COLS} items-center gap-x-3 border-b border-line py-2.5 pr-3 pl-3.5 last:border-transparent @2xl:h-[42px] @2xl:gap-x-0 @2xl:p-0 ${open ? 'bg-now-soft shadow-[inset_3px_0_0_var(--color-accent)]' : 'hover:bg-mist/60'}`}>
       <Link
-        href={`${path}?task=${task.id}`} scroll={false} data-task={task.id} aria-current={open || undefined}
+        href={href(task.id)} scroll={false} data-task={task.id} aria-current={open || undefined}
         className={`tracking-[-0.012em] after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:rounded-[4px] focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 md:text-[15px] @2xl:truncate @2xl:pr-5 @2xl:pl-3.5 ${completed ? 'font-medium text-muted' : 'font-semibold'}`}
       >
         {task.title}
@@ -56,14 +69,7 @@ export function TaskList({ filter, empty }: { filter: Filter; empty: string }) {
   const show: Show = 'projectId' in filter ? 'assignee' : 'project';
   return (
     <section className="@container">
-      <div aria-hidden className={`hidden h-[38px] items-center ${COLS} text-[13px] font-medium text-quiet @2xl:grid`}>
-        <span className="pl-3.5">업무</span>
-        <span>유형</span>
-        <span className={WIDE}>{show === 'project' ? '프로젝트' : '담당자'}</span>
-        <span className={WIDE}>마감일</span>
-        <span>남은 기간</span>
-        <span>상태</span>
-      </div>
+      <TaskHeader show={show} />
       <div className="flex flex-col gap-4 md:gap-3.5">
         <Loadable query={query}>
           {!tasks.length && <p className="py-10 text-center text-muted">{empty}</p>}

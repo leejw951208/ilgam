@@ -14,6 +14,7 @@ import { useToday } from '@/lib/use-today';
 import { Avatar, Icon, StatusMark, TypeLabel, TypeMark } from './marks';
 import { Popover } from './popover';
 import { ProjectSettingsLink } from './project-tools';
+import { useTaskHref } from './task-screen';
 import { useToast } from './toast';
 import { ErrorText, Field, MoreButton } from './ui';
 
@@ -457,7 +458,7 @@ interface CardProps {
 }
 
 function Card({ task, project, today, showBundle, open, busy, moveTo, onDrag, onDragEnd }: CardProps) {
-  const path = usePathname();
+  const href = useTaskHref();
   const done = task.completedAt !== null;
   const late = !done && task.dueDate !== null && task.dueDate < today;
   const left = task.dueDate ? daysLeft(task.dueDate, today) : '';
@@ -469,7 +470,7 @@ function Card({ task, project, today, showBundle, open, busy, moveTo, onDrag, on
   };
   const title = (style: string) => (
     <Link
-      href={`${path}?task=${task.id}`} scroll={false} data-task={task.id} draggable={false}
+      href={href(task.id)} scroll={false} data-task={task.id} draggable={false}
       className={`min-w-0 text-[15px] leading-[21px] tracking-[-0.015em] after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:rounded focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 ${style}`}
     >
       {task.title}

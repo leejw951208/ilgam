@@ -1,0 +1,2 @@
+CREATE INDEX "tasks_search" ON "tasks" USING gin ("title" gin_trgm_ops,"description" gin_trgm_ops);--> statement-breakpoint
+CREATE INDEX "tasks_created_at_id_index" ON "tasks" USING btree ("created_at" DESC NULLS FIRST,"id" DESC NULLS FIRST);

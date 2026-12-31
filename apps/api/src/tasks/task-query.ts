@@ -1,5 +1,5 @@
 import type { BoardSummary, Page, StatusKind, Task } from '@ilgam/contract';
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import type { CurrentUser } from '../accounts/sessions.js';
@@ -66,10 +66,13 @@ export async function findTask(db: Executor, user: CurrentUser, id: string): Pro
   return row ? toTask(user, row) : null;
 }
 
-const openCursor = z.tuple([z.iso.date().nullable(), z.iso.datetime(), z.uuid()]);
-// 완료 목록과 휴지통이 함께 쓴다.
-const timeCursor = z.tuple([z.iso.datetime(), z.uuid()]);
-const boardCursor = z.tuple([z.number(), z.iso.datetime(), z.uuid()]);
+// PostgreSQL에는 0년이 없다. 손으로 만든 목록 위치의 0000년이 DB 오류가 되지 않게 여기서 거른다.
+const notYearZero = (value: string) => !value.startsWith('0000');
+const cursorTime = z.iso.datetime().refine(notYearZero);
+const openCursor = z.tuple([z.iso.date().refine(notYearZero).nullable(), cursorTime, z.uuid()]);
+// 완료 목록, 휴지통, 검색이 함께 쓴다.
+const timeCursor = z.tuple([cursorTime, z.uuid()]);
+const boardCursor = z.tuple([z.number(), cursorTime, z.uuid()]);
 
 function parse<S extends z.ZodType>(schema: S, cursor: string): z.output<S> {
   const result = schema.safeParse(decodeCursor(cursor));
@@ -86,7 +89,7 @@ function afterOpen(cursor: string): SQL {
     : sql`(${tasks.dueDate} > ${due}::date or ${tasks.dueDate} is null or (${tasks.dueDate} = ${due}::date and ${later}))`;
 }
 
-function afterTime(column: typeof tasks.completedAt | typeof tasks.deletedAt, cursor: string): SQL {
+function afterTime(column: typeof tasks.completedAt | typeof tasks.deletedAt | typeof tasks.createdAt, cursor: string): SQL {
   const [at, id] = parse(timeCursor, cursor);
   return sql`(${column}, ${tasks.id}) < (${at}::timestamptz, ${id}::uuid)`;
 }
@@ -190,5 +193,38 @@ export async function listTasks(
       ? encodeCursor(deleted ? [last.deletedAt, last.id] : done ? [last.completedAt, last.id]
         : placed ? [last.boardOrder, last.createdAt, last.id] : [last.dueDate, last.createdAt, last.id])
       : null,
+  };
+}
+
+export interface TaskSearch extends TaskFilter {
+  q?: string;
+  projectId?: string;
+  state?: 'open' | 'done';
+  cursor?: string;
+}
+
+/** 낱말이 든 글을 찾는 조건. %와 _는 글자 그대로 찾는다. */
+const containing = (word: string) => `%${word.replace(/[\\%_]/g, '\\$&')}%`;
+
+/** 볼 수 있는 프로젝트에서 제목이나 설명에 낱말이 모두 든 업무를 최근에 등록한 순으로 찾는다. 휴지통의 업무는 찾지 않는다. */
+export async function searchTasks(db: Executor, user: CurrentUser, query: TaskSearch): Promise<Page<Task>> {
+  const words = [...new Set(query.q?.split(/\s+/).filter(Boolean))];
+  const rows = await select(db, user)
+    .where(and(
+      visible(user),
+      isNull(tasks.deletedAt),
+      query.projectId ? eq(tasks.projectId, query.projectId) : undefined,
+      matching(query),
+      query.state === 'open' ? isNull(tasks.completedAt) : query.state === 'done' ? isNotNull(tasks.completedAt) : undefined,
+      ...words.map((word) => or(ilike(tasks.title, containing(word)), ilike(tasks.description, containing(word)))),
+      query.cursor ? afterTime(tasks.createdAt, query.cursor) : undefined,
+    ))
+    .orderBy(desc(tasks.createdAt), desc(tasks.id))
+    .limit(PAGE_SIZE + 1);
+  const page = rows.slice(0, PAGE_SIZE);
+  const last = page.at(-1)?.task;
+  return {
+    items: page.map((row) => toTask(user, row)),
+    nextCursor: rows.length > PAGE_SIZE && last ? encodeCursor([last.createdAt, last.id]) : null,
   };
 }

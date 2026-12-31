@@ -28,6 +28,7 @@ export function Sidebar({ me }: { me: Me }) {
       </div>
       <nav aria-label="주 메뉴" className="mt-[18px] flex min-h-0 flex-1 flex-col">
         <Link href="/" aria-current={path === '/' ? 'page' : undefined} className={item(path === '/')}>내 업무</Link>
+        <Link href="/search" aria-current={path === '/search' ? 'page' : undefined} className={item(path === '/search')}>검색</Link>
         <ProjectSwitch key={path} name={project?.name} projects={projects ?? []} />
         {project && <Bundles projectId={project.id} canEdit={project.canEdit} />}
         <Link href="/settings" aria-current={path === '/settings' ? 'page' : undefined} className={`mt-auto shrink-0 gap-[9px] ${item(path === '/settings')}`}>

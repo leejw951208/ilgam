@@ -76,6 +76,9 @@ export const useTasks = (filter: { projectId: string; bundleId?: string } | { as
   return usePages<Task>(['tasks', 'list', query.toString()], `/tasks?${query}`);
 };
 
+/** 볼 수 있는 모든 프로젝트에서 찾은 업무. query는 /tasks/search에 붙이는 조건이다. 업무가 바뀌면 함께 새로 읽도록 업무 목록과 같은 열쇠 아래에 둔다. */
+export const useSearch = (query: string) => usePages<Task>(['tasks', 'list', 'search', query], `/tasks/search${query && `?${query}`}`, true);
+
 /** 내가 볼 수 있는 모든 프로젝트의 새 소식 수. 다른 사람이 바꾼 것을 알 수 있게 1분마다 다시 읽는다. */
 export const useUnread = () =>
   useQuery({ queryKey: ['activities', '/news', 'unread'], queryFn: () => api<Unread>('/news/unread'), refetchInterval: 60_000 });
