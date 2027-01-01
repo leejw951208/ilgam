@@ -41,6 +41,42 @@ test('이미지는 그리지 않고 링크로 보인다', () => {
   expect(out).toContain('<a href="https://example.com/b.png" target="_blank" rel="noopener noreferrer">https://example.com/b.png</a>');
 });
 
+test('위험한 주소의 이미지는 글자만 남는다', () => {
+  const out = html('![그림](javascript:alert(1))');
+  expect(out).not.toContain('<a');
+  expect(out).toContain('그림');
+});
+
+test('링크 안의 이미지는 바깥 링크만 남긴다', () => {
+  const out = html('[![배지](https://img.example/b.svg)](https://ci.example) [![](https://img.example/c.svg)](https://ci.example/c)');
+  expect(out.match(/<a /g)).toHaveLength(2);
+  expect(out).toContain('<a href="https://ci.example" target="_blank" rel="noopener noreferrer">배지</a>');
+  expect(out).toContain('<a href="https://ci.example/c" target="_blank" rel="noopener noreferrer">https://img.example/c.svg</a>');
+});
+
+test('글에 적은 주소 뒤에 붙은 조사는 링크에 넣지 않는다', () => {
+  expect(html('자세한 건 https://example.com/docs를 참고')).toContain('<a href="https://example.com/docs" target="_blank" rel="noopener noreferrer">https://example.com/docs</a>를 참고');
+  expect(html('https://example.com에서 본다')).toContain('<a href="https://example.com" target="_blank" rel="noopener noreferrer">https://example.com</a>에서 본다');
+  expect(html('www.example.com에서 본다')).toContain('<a href="http://www.example.com" target="_blank" rel="noopener noreferrer">www.example.com</a>에서 본다');
+});
+
+test('조사를 뗀 주소 끝의 문장부호와 짝 없는 괄호도 링크에 넣지 않는다', () => {
+  expect(html('자세한 내용(https://example.com/a)은 여기')).toContain('>https://example.com/a</a>)은 여기');
+  expect(html('https://example.com/a.를 본다')).toContain('>https://example.com/a</a>.를 본다');
+  expect(html('https://en.wikipedia.org/wiki/Foo_(bar)를 본다')).toContain('<a href="https://en.wikipedia.org/wiki/Foo_(bar)" target="_blank" rel="noopener noreferrer">https://en.wikipedia.org/wiki/Foo_(bar)</a>를 본다');
+});
+
+test('꺾쇠나 대괄호로 적은 링크는 한글이 든 주소를 그대로 둔다', () => {
+  expect(html('<https://example.com/한글>')).toContain('href="https://example.com/%ED%95%9C%EA%B8%80"');
+  expect(html('[문서](https://example.com/한글)')).toContain('href="https://example.com/%ED%95%9C%EA%B8%80"');
+});
+
+test('통째로 적은 HTML 덩어리는 줄바꿈과 들여쓰기를 그대로 보인다', () => {
+  const out = html('앞 글\n\n<div>\n  <p>안</p>\n</div>\n\n뒤 글');
+  expect(out).toContain('<p class="whitespace-pre-wrap">&lt;div&gt;\n  &lt;p&gt;안&lt;/p&gt;\n&lt;/div&gt;</p>');
+  expect(out).toContain('<p>뒤 글</p>');
+});
+
 test('링크와 글에 적은 주소는 새 창으로 연다', () => {
   expect(html('[일감](https://example.com)')).toContain('<a href="https://example.com" target="_blank" rel="noopener noreferrer">일감</a>');
   expect(html('https://example.com/x 참고')).toContain('<a href="https://example.com/x" target="_blank" rel="noopener noreferrer">');
@@ -48,7 +84,13 @@ test('링크와 글에 적은 주소는 새 창으로 연다', () => {
 
 test('각주로 가는 링크는 같은 화면에서 움직인다', () => {
   const out = html('글[^1]\n\n[^1]: 덧붙임');
-  expect(out).toMatch(/<a href="#[^"]+"(?![^>]*target)/);
+  const links = out.match(/<a [^>]*>/g) ?? [];
+  expect(links).toHaveLength(2);
+  for (const link of links) {
+    expect(link).toMatch(/href="#/);
+    expect(link).not.toContain('target');
+  }
+  expect(out).toContain('aria-label="본문으로"');
   expect(out).toContain('각주');
   expect(out).not.toContain('Footnotes');
 });

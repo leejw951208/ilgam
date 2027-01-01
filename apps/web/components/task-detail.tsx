@@ -227,10 +227,31 @@ function DescriptionEditor({ task, save }: { task: Task; save: (description: str
   const description = useDraft({ saved: task.description, save, isValid: () => true });
   const [editing, setEditing] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
+  const pressing = useRef(false);
+  const leaving = useRef(false);
   // 누른 자리를 알 수 없어 글 끝에서 이어 쓰게 한다.
   useEffect(() => {
     const end = area.current?.value.length ?? 0;
     if (editing) area.current?.setSelectionRange(end, end);
+  }, [editing]);
+  // 보기와 입력 칸은 높이가 달라서, 누르는 도중에 바꾸면 아래에 있던 단추가 밀려 눌리지 않는다. 누르기가 끝난 다음에 보기로 바꾼다.
+  const show = () => setTimeout(() => { if (document.activeElement !== area.current) setEditing(false); });
+  useEffect(() => {
+    if (!editing) return;
+    const track = (e: Event) => {
+      pressing.current = e.type === 'pointerdown';
+      if (!pressing.current && leaving.current) {
+        leaving.current = false;
+        show();
+      }
+    };
+    const types = ['pointerdown', 'pointerup', 'pointercancel'];
+    for (const type of types) document.addEventListener(type, track, true);
+    return () => {
+      for (const type of types) document.removeEventListener(type, track, true);
+      pressing.current = false;
+      leaving.current = false;
+    };
   }, [editing]);
   const text = 'text-base leading-6 md:text-[15px]';
   // 보기와 입력 칸의 글이 같은 자리에 놓이게 같은 틀을 쓴다.
@@ -247,9 +268,9 @@ function DescriptionEditor({ task, save }: { task: Task; save: (description: str
     <>
       <div className="relative">
         <h2 className={SECTION}>설명</h2>
-        {/* 글 안의 링크에도 키보드로 갈 수 있게 글 자체에는 초점을 주지 않고, 초점을 받을 때만 보이는 버튼을 둔다. */}
+        {/* 글 안의 링크에도 키보드로 갈 수 있게 글 자체에는 초점을 주지 않고, 초점을 받을 때만 보이는 버튼을 둔다. 화면 낭독기가 누를 수 있게 누르기는 막지 않는다. */}
         {!editing && (
-          <button type="button" className="pointer-events-none absolute right-0 bottom-1 h-7 rounded-[5px] bg-surface px-2 text-[13px] font-medium opacity-0 focus-visible:opacity-100" onClick={() => setEditing(true)}>
+          <button type="button" className="absolute right-0 bottom-1 h-7 cursor-default rounded-[5px] bg-surface px-2 text-[13px] font-medium opacity-0 focus-visible:opacity-100" onClick={() => setEditing(true)}>
             설명 고치기
           </button>
         )}
@@ -260,7 +281,12 @@ function DescriptionEditor({ task, save }: { task: Task; save: (description: str
           className={`${text} ${box} block field-sizing-content resize-none placeholder:text-quiet focus:border-edge`}
           value={description.value} onChange={(e) => description.change(e.target.value)}
           // 다른 창에 다녀올 때는 쓰던 자리에서 이어 쓰게 입력 칸을 그대로 둔다.
-          onBlur={() => { description.leave(); if (document.hasFocus()) setEditing(false); }}
+          onBlur={() => {
+            description.leave();
+            if (!document.hasFocus()) return;
+            if (pressing.current) leaving.current = true;
+            else show();
+          }}
         />
       ) : (
         <div
