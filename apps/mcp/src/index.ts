@@ -148,7 +148,7 @@ server.registerTool('create_task', {
   title: '업무 등록', description: '업무를 등록한다. 제목만 줘도 되고, 그러면 마지막에 쓴 프로젝트에 "할 일" 상태로, 나를 담당자로 등록된다.',
   inputSchema: z.object({
     title: z.string().min(1).max(200).describe('제목'),
-    description: z.string().max(20000).optional().describe('설명'),
+    description: z.string().max(20000).optional().describe('설명. 마크다운으로 쓴다'),
     projectId: id('등록할 프로젝트. 비우면 마지막에 쓴 프로젝트').optional(),
     typeId: id('유형. 비우면 기타').optional(),
     bundleId: id('묶음').optional(),
@@ -166,7 +166,7 @@ server.registerTool('update_task', {
   inputSchema: z.object({
     taskId: taskRef,
     title: z.string().min(1).max(200).optional(),
-    description: z.string().max(20000).optional(),
+    description: z.string().max(20000).optional().describe('설명. 마크다운으로 쓴다'),
     statusId: id('상태').optional(),
     typeId: id('유형').optional(),
     bundleId: z.uuid().nullable().optional().describe('묶음의 id. null이면 묶음에서 뺀다'),

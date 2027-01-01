@@ -14,7 +14,12 @@
     "@tanstack/react-query": "^5.109.0",
     "next": "^16.5.3",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-breaks": "^4.0.0",
+    "remark-cjk-friendly": "^2.3.6",
+    "remark-cjk-friendly-gfm-strikethrough": "^2.3.5",
+    "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
