@@ -13,6 +13,7 @@ import { useDraft } from '@/lib/use-draft';
 import { ActivityList } from './activity-list';
 import { Comments } from './comments';
 import { Files } from './files';
+import { Markdown } from './markdown';
 import { DateField } from './date-field';
 import { Avatar, Icon, TypeMark } from './marks';
 import { StatusRail } from './status';
@@ -224,23 +225,52 @@ function DueDateEditor({ task, save }: { task: Task; save: (dueDate: string | nu
 function DescriptionEditor({ task, save }: { task: Task; save: (description: string) => Promise<unknown> }) {
   // 옆의 다른 업무를 누르거나 창을 닫아도 쓰던 글이 사라지지 않게, 칸을 벗어날 때 저장한다.
   const description = useDraft({ saved: task.description, save, isValid: () => true });
+  const [editing, setEditing] = useState(false);
+  const area = useRef<HTMLTextAreaElement>(null);
+  // 누른 자리를 알 수 없어 글 끝에서 이어 쓰게 한다.
+  useEffect(() => {
+    const end = area.current?.value.length ?? 0;
+    if (editing) area.current?.setSelectionRange(end, end);
+  }, [editing]);
   const text = 'text-base leading-6 md:text-[15px]';
+  // 보기와 입력 칸의 글이 같은 자리에 놓이게 같은 틀을 쓴다.
+  const box = '-mx-2 -my-1 min-h-14 w-[calc(100%+1rem)] rounded-[5px] border border-transparent px-[7px] py-[3px] hover:border-line';
   if (!task.canEdit) {
     return (
       <>
         <h2 className={SECTION}>설명</h2>
-        <p className={`${text} whitespace-pre-wrap`}>{task.description || <span className="text-quiet">적어 둔 설명이 없습니다.</span>}</p>
+        {task.description ? <Markdown>{task.description}</Markdown> : <p className={`${text} text-quiet`}>적어 둔 설명이 없습니다.</p>}
       </>
     );
   }
   return (
     <>
-      <label htmlFor="description" className={SECTION}>설명</label>
-      <textarea
-        id="description" maxLength={20000} placeholder="설명을 적으세요. 칸을 벗어나면 저장됩니다."
-        className={`${text} -mx-2 -my-1 block field-sizing-content min-h-14 w-[calc(100%+1rem)] resize-none rounded-[5px] border border-transparent px-[7px] py-[3px] placeholder:text-quiet hover:border-line focus:border-edge`}
-        value={description.value} onChange={(e) => description.change(e.target.value)} onBlur={description.leave}
-      />
+      <div className="relative">
+        <h2 className={SECTION}>설명</h2>
+        {/* 글 안의 링크에도 키보드로 갈 수 있게 글 자체에는 초점을 주지 않고, 초점을 받을 때만 보이는 버튼을 둔다. */}
+        {!editing && (
+          <button type="button" className="pointer-events-none absolute right-0 bottom-1 h-7 rounded-[5px] bg-surface px-2 text-[13px] font-medium opacity-0 focus-visible:opacity-100" onClick={() => setEditing(true)}>
+            설명 고치기
+          </button>
+        )}
+      </div>
+      {editing ? (
+        <textarea
+          ref={area} autoFocus aria-label="설명" maxLength={20000} placeholder="설명을 적으세요. 칸을 벗어나면 저장됩니다."
+          className={`${text} ${box} block field-sizing-content resize-none placeholder:text-quiet focus:border-edge`}
+          value={description.value} onChange={(e) => description.change(e.target.value)}
+          // 다른 창에 다녀올 때는 쓰던 자리에서 이어 쓰게 입력 칸을 그대로 둔다.
+          onBlur={() => { description.leave(); if (document.hasFocus()) setEditing(false); }}
+        />
+      ) : (
+        <div
+          className={`${box} cursor-text`}
+          // 링크를 열거나 글자를 끌어 고를 때는 입력 칸으로 바꾸지 않는다.
+          onClick={(e) => { if (!(e.target as Element).closest('a, input') && !window.getSelection()?.toString()) setEditing(true); }}
+        >
+          {description.value ? <Markdown>{description.value}</Markdown> : <p className={`${text} text-quiet`}>설명을 적으세요. 칸을 벗어나면 저장됩니다.</p>}
+        </div>
+      )}
     </>
   );
 }

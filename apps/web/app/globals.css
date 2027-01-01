@@ -52,4 +52,28 @@
   .title { @apply text-[25px] leading-8 font-extrabold tracking-[-0.03em]; }
   .heading { @apply text-base font-bold tracking-[-0.015em] md:text-[15px] md:leading-5; }
   .band { @apply flex min-h-9 w-full items-center gap-2 rounded-[5px] bg-mist px-3.5 text-left font-bold tracking-[-0.015em] md:min-h-[34px] md:text-[15px]; }
+
+  /* 마크다운으로 그린 글. 제목은 화면의 구역 제목보다 크지 않게 쓴다. */
+  .markdown { @apply text-base leading-6 md:text-[15px]; }
+  .markdown > * + *, .markdown blockquote > * + *, .markdown li > p + * { @apply mt-2; }
+  .markdown :is(h3, h4, h5, h6) { @apply font-bold tracking-[-0.015em]; }
+  .markdown h3 { @apply text-[17px]; }
+  .markdown > :is(h3, h4, h5, h6):not(:first-child) { @apply mt-4; }
+  .markdown ul { @apply list-disc pl-5; }
+  .markdown ol { @apply list-decimal pl-5; }
+  .markdown li + li, .markdown li > :is(ul, ol) { @apply mt-0.5; }
+  .markdown .contains-task-list { @apply list-none pl-0.5; }
+  .markdown .task-list-item > input { @apply mr-1 align-[-2px]; }
+  .markdown a { @apply underline decoration-edge underline-offset-[3px] hover:decoration-ink; }
+  .markdown strong { @apply font-bold; }
+  .markdown del { @apply text-quiet; }
+  .markdown code { @apply rounded bg-mist px-1 py-px font-mono text-[0.88em]; }
+  .markdown pre { @apply overflow-x-auto rounded-md bg-mist px-3 py-2.5 text-[13px] leading-5; }
+  .markdown pre code { @apply bg-transparent p-0 text-[1em]; }
+  .markdown blockquote { @apply border-l-[3px] border-line pl-3 text-muted; }
+  .markdown hr { @apply my-3 border-line; }
+  /* 칸 안에서는 낱말을 쪼개지 않는다. 넘치면 표를 옆으로 넘겨 본다. */
+  .markdown :is(th, td) { @apply border border-line px-2.5 py-1 text-left align-top wrap-normal; }
+  .markdown th { @apply bg-mist font-semibold; }
+  .markdown .footnotes { @apply border-t border-line pt-2 text-[13px] text-muted; }
 }

@@ -36019,7 +36019,7 @@ server.registerTool("create_task", {
   description: '\uC5C5\uBB34\uB97C \uB4F1\uB85D\uD55C\uB2E4. \uC81C\uBAA9\uB9CC \uC918\uB3C4 \uB418\uACE0, \uADF8\uB7EC\uBA74 \uB9C8\uC9C0\uB9C9\uC5D0 \uC4F4 \uD504\uB85C\uC81D\uD2B8\uC5D0 "\uD560 \uC77C" \uC0C1\uD0DC\uB85C, \uB098\uB97C \uB2F4\uB2F9\uC790\uB85C \uB4F1\uB85D\uB41C\uB2E4.',
   inputSchema: object({
     title: string2().min(1).max(200).describe("\uC81C\uBAA9"),
-    description: string2().max(2e4).optional().describe("\uC124\uBA85"),
+    description: string2().max(2e4).optional().describe("\uC124\uBA85. \uB9C8\uD06C\uB2E4\uC6B4\uC73C\uB85C \uC4F4\uB2E4"),
     projectId: id("\uB4F1\uB85D\uD560 \uD504\uB85C\uC81D\uD2B8. \uBE44\uC6B0\uBA74 \uB9C8\uC9C0\uB9C9\uC5D0 \uC4F4 \uD504\uB85C\uC81D\uD2B8").optional(),
     typeId: id("\uC720\uD615. \uBE44\uC6B0\uBA74 \uAE30\uD0C0").optional(),
     bundleId: id("\uBB36\uC74C").optional(),
@@ -36037,7 +36037,7 @@ server.registerTool("update_task", {
   inputSchema: object({
     taskId: taskRef,
     title: string2().min(1).max(200).optional(),
-    description: string2().max(2e4).optional(),
+    description: string2().max(2e4).optional().describe("\uC124\uBA85. \uB9C8\uD06C\uB2E4\uC6B4\uC73C\uB85C \uC4F4\uB2E4"),
     statusId: id("\uC0C1\uD0DC").optional(),
     typeId: id("\uC720\uD615").optional(),
     bundleId: uuid2().nullable().optional().describe("\uBB36\uC74C\uC758 id. null\uC774\uBA74 \uBB36\uC74C\uC5D0\uC11C \uBE80\uB2E4"),
