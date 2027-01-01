@@ -8,7 +8,7 @@
 
 ## 지킬 것
 
-- 패키지는 `apps/web`에 `pnpm add`로 넣는다. `react-markdown`, `remark-gfm`, `remark-breaks` 셋뿐이다.
+- 패키지는 `apps/web`에 `pnpm add`로 넣는다. `react-markdown`, `remark-gfm`, `remark-breaks`와, 검토 뒤에 더한 `remark-cjk-friendly`, `remark-cjk-friendly-gfm-strikethrough`까지 다섯이다.
 - 취소선은 `~~`만 쓰고(`singleTilde: false`), 줄바꿈은 한 번만 바꿔도 유지한다.
 - HTML을 직접 넣지 않는다(`dangerouslySetInnerHTML`, `rehype-raw`를 쓰지 않는다).
 - 이미지는 그리지 않고 링크로 보인다. 링크는 새 창으로 열고 `rel="noopener noreferrer"`를 붙인다.
@@ -37,6 +37,7 @@
 
 - [x] `apps/web/components/task-detail.tsx`의 `DescriptionEditor`: 보기(마크다운)와 고치기(입력 칸). 누르면 고치기, 벗어나면 저장하고 보기. 링크·체크 상자를 누르거나 글자를 고를 때는 그대로 둔다. 빈 설명 안내, 초점을 받을 때만 보이는 "설명 고치기" 버튼
 - [x] agent-browser로 모바일 폭과 PC 폭 확인
+- [x] 독립 검토에서 나온 것 보완: 누르는 도중에 보기로 바뀌어 아래 단추가 눌리지 않던 문제, 주소 뒤에 붙은 조사, 링크 안의 이미지, HTML 덩어리의 줄바꿈, 섞인 체크 목록, 조사 앞 굵게
 
 ### 3. MCP 플러그인과 문서
 

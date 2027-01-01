@@ -21,6 +21,20 @@ test('범위에 쓴 ~는 취소선이 아니고, ~~만 취소선이다', () => {
   expect(html('~~취소~~')).toContain('<del>취소</del>');
 });
 
+test('문장부호로 끝난 굵게·기울임·취소선은 조사가 붙어도 그린다', () => {
+  expect(html('**마감(금요일)**까지 끝낸다')).toContain('<strong>마감(금요일)</strong>까지 끝낸다');
+  expect(html('**중요:**입니다')).toContain('<strong>중요:</strong>입니다');
+  expect(html('**"따옴표"**는')).toContain('<strong>&quot;따옴표&quot;</strong>는');
+  expect(html('*기울임(괄호)*도')).toContain('<em>기울임(괄호)</em>도');
+  expect(html('~~취소(괄호)~~도')).toContain('<del>취소(괄호)</del>도');
+});
+
+test('곱셈 기호나 밑줄이 든 이름은 꾸미지 않는다', () => {
+  expect(html('2 * 3 * 4')).not.toContain('<em>');
+  expect(html('snake_case_name 과 a*b*c')).not.toContain('<em>snake');
+  expect(html('snake_case_name')).toContain('snake_case_name');
+});
+
 test('적어 넣은 HTML은 글자로만 보인다', () => {
   const out = html('<script>alert(1)</script> <b onclick="x()">굵게</b>\n\n<iframe src="https://example.com"></iframe>');
   expect(out).not.toMatch(/<(script|b|iframe)[\s>]/);

@@ -3,6 +3,8 @@
 import { createContext, use } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
+import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly';
+import remarkCjkFriendlyStrikethrough from 'remark-cjk-friendly-gfm-strikethrough/parseOnly';
 import remarkGfm from 'remark-gfm';
 
 /** 이 파일이 고치는 만큼만 적은 마크다운 나무의 마디 */
@@ -83,7 +85,8 @@ export function Markdown({ children }: { children: string }) {
     <div className="markdown">
       <ReactMarkdown
         // 1~2일처럼 범위에 쓴 ~가 취소선이 되지 않게 ~~만 받는다.
-        remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkBreaks, remarkKorean]}
+        // "**중요:**입니다"처럼 문장부호 뒤에 조사를 붙여 써도 굵게가 되도록 한국어에 맞춘 규칙을 더한다. GFM 다음에 와야 한다.
+        remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkCjkFriendly, [remarkCjkFriendlyStrikethrough, { singleTilde: false }], remarkBreaks, remarkKorean]}
         remarkRehypeOptions={{ footnoteLabel: '각주', footnoteBackLabel: '본문으로' }}
         components={COMPONENTS}
       >
