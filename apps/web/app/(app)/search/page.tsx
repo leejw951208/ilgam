@@ -109,7 +109,7 @@ export default function SearchPage() {
         )}
         <select className="select" aria-label="담당자" value={chosen.assignee} onChange={(e) => change({ assignee: e.target.value })}>
           <option value="">모든 담당자</option>
-          {me && <option value={me.id}>나</option>}
+          {me && !me.isAdmin && <option value={me.id}>나</option>}
           {project?.members.filter((m) => m.id !== me?.id).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
           <option value="none">담당자 없음</option>
         </select>

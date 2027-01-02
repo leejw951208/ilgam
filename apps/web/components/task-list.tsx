@@ -150,6 +150,7 @@ export function MyTasks() {
   const view = DUE_VIEWS.find((each) => each.due === due)!;
   const today = useToday();
   const wide = useWide();
+  const { data: me } = useMe();
   const [chosen, setMode] = useStored<Mode>('ilgam.my.group', ['due', 'status', 'project']);
   const mode = wide ? chosen : 'due';
   const { data: counts } = useMyCounts(today);
@@ -178,10 +179,11 @@ export function MyTasks() {
       <nav aria-label="마감으로 거르기" className="seg mx-3.5 mt-0.5 mb-2.5 md:hidden">
         {DUE_VIEWS.map((each) => <Link key={each.href} href={each.href} replace scroll={false} aria-current={each.due === due ? 'page' : undefined} className="flex-1 px-1">{each.name} {counts?.[each.due ?? 'all']}</Link>)}
       </nav>
-      {wide && <MyQuickAdd dueDate={due === 'today' ? today : undefined} />}
+      {/* 관리자는 담당자가 될 수 없어, 여기서 적어도 내 업무에 나오지 않는다. */}
+      {wide && me && !me.isAdmin && <MyQuickAdd dueDate={due === 'today' ? today : undefined} />}
       <ListArea keys={tasks.map((task) => task.key)}>
         <Loadable query={query}>
-          {!tasks.length && <Empty>{due ? '여기에 해당하는 업무가 없습니다.' : '맡은 업무가 없습니다. 할 일을 적어 보세요.'}</Empty>}
+          {!tasks.length && <Empty>{due ? '여기에 해당하는 업무가 없습니다.' : me?.isAdmin ? '관리자는 업무를 맡지 않습니다. 업무는 프로젝트에서 등록하세요.' : '맡은 업무가 없습니다. 할 일을 적어 보세요.'}</Empty>}
           {groups.map((group, i) => (
             // 아직 다 읽지 않았으면 마지막 무리의 개수는 틀리므로 보이지 않는다.
             <Group key={group.key} name={group.name} late={group.late} count={hasNextPage && (whole || i === groups.length - 1) ? undefined : group.tasks.length}>

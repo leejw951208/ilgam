@@ -56,9 +56,8 @@ describe('쓰고 읽기', () => {
     const trashed = (await manager.client.get(`/tasks?projectId=${a.id}&deleted=true`).expect(200)).body.items as Task[];
     expect(trashed.find((x) => x.id === id)!.commentCount).toBe(1);
   });
-  it('프로젝트에 속하지 않은 관리자도 쓰고, 자기 댓글을 고치고 지운다', async () => {
+  it('멤버가 아닌 관리자도 쓰고, 자기 댓글을 고치고 지운다', async () => {
     const p: ProjectDetail = (await admin.post('/projects', { key: key(), name: '관리자만' })).body;
-    await admin.delete(`/projects/${p.id}/members/${(await admin.get('/me')).body.id}`).expect(204);
     const { id } = await task('관리자 댓글', p.id);
     const comment = await write(id, '관리자가 씀', admin);
     expect(comment).toMatchObject({ canEdit: true, canDelete: true });

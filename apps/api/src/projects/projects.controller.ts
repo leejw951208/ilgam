@@ -205,6 +205,8 @@ export class ProjectsController {
       await this.holdOpen(tx, id);
       const [target] = await tx.select().from(users).where(and(eq(users.id, userId), isNull(users.deactivatedAt))).for('update');
       if (!target) throw notFound();
+      // 멤버만 담당자가 될 수 있다. 관리자는 사이트를 관리하는 계정이라 업무를 맡지 않는다.
+      if (target.isAdmin) throw forbidden('관리자는 프로젝트 멤버로 넣을 수 없습니다.');
       const current = await this.memberRole(tx, id, userId);
       if (role === 'manager' || current === 'manager') this.requireAdminForManager(user);
       if (current !== role) {
