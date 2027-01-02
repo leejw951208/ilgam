@@ -2,7 +2,7 @@
 
 import { createContext, type ReactNode, useCallback, useContext, useRef, useState } from 'react';
 
-interface Action { label: string; run: () => void }
+export interface Action { label: string; run: () => void }
 interface Toast { id: number; message: string; action?: Action }
 
 const Context = createContext<(message: string, action?: Action) => void>(() => {});
@@ -22,12 +22,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <Context value={show}>
       {children}
-      <div role="status" className="pointer-events-none fixed inset-x-4 bottom-20 z-30 flex md:inset-x-auto md:bottom-5 md:left-[260px]">
+      <div role="status" className="pointer-events-none fixed inset-x-3.5 bottom-[calc(84px+env(safe-area-inset-bottom))] z-30 flex justify-center md:inset-x-0 md:bottom-7">
         {toast && (
-          <p key={toast.id} className="pointer-events-auto flex items-center rounded-md bg-ink px-4 py-2.5 font-medium text-white shadow-lg">
-            {toast.message}
+          <p key={toast.id} className="pointer-events-auto flex items-center gap-[18px] rounded-[9px] bg-ink px-[18px] py-3 font-medium text-white shadow-[0_8px_28px_rgb(23_32_48/0.28)] max-md:w-full max-md:justify-between md:max-w-[560px]">
+            <span className="line-clamp-2 min-w-0">{toast.message}</span>
             {toast.action && (
-              <button type="button" className="ml-4 font-bold text-now underline underline-offset-4" onClick={() => { setToast(null); toast.action!.run(); }}>
+              <button type="button" className="shrink-0 font-semibold whitespace-nowrap text-link-on-ink focus-visible:outline-white" onClick={() => { setToast(null); toast.action!.run(); }}>
                 {toast.action.label}
               </button>
             )}

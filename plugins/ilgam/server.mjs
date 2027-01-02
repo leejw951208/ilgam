@@ -19800,9 +19800,25 @@ var updateTaskBody = external_exports.object({
   assigneeId: uuid3.nullable().optional(),
   dueDate: date5.nullable().optional()
 }).refine((body) => body.beforeId === void 0 || body.afterId === void 0, { path: ["afterId"], message: "\uC55E\uACFC \uB4A4\uB97C \uD568\uAED8 \uC815\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." });
+var DUE_RANGES = ["late", "today", "week"];
+var TASKS_PER_CHANGE = 100;
+var updateTasksBody = external_exports.object({
+  tasks: external_exports.array(external_exports.object({
+    id: uuid3,
+    statusId: uuid3.optional(),
+    bundleId: uuid3.nullable().optional(),
+    assigneeId: uuid3.nullable().optional(),
+    dueDate: date5.nullable().optional(),
+    /** 되돌릴 때 놓을 예전 자리(Task.order). 상태와 함께 줄 때만 쓴다. 비우면 옮겨 간 칸의 맨 위에 놓는다. */
+    order: external_exports.number().optional()
+  })).min(1, "\uBC14\uAFC0 \uC5C5\uBB34\uB97C \uACE0\uB974\uC138\uC694.").max(TASKS_PER_CHANGE, `\uD55C \uBC88\uC5D0 ${TASKS_PER_CHANGE}\uAC1C\uAE4C\uC9C0 \uBC14\uAFC0 \uC218 \uC788\uC2B5\uB2C8\uB2E4.`).refine((list) => new Set(list.map(({ id: id2 }) => id2)).size === list.length, "\uAC19\uC740 \uC5C5\uBB34\uAC00 \uB450 \uBC88 \uB4E4\uC5B4 \uC788\uC2B5\uB2C8\uB2E4."),
+  /** 방금 바꾼 것을 되돌리는 요청. 배정이나 완료를 다시 알리지 않는다. */
+  undo: external_exports.boolean().default(false)
+});
 var taskQuery = external_exports.object({
   projectId: uuid3.optional(),
   assignee: external_exports.literal("me").optional(),
+  due: external_exports.enum(DUE_RANGES).optional(),
   ...boardFilter,
   /** 현황판의 한 칸(상태). 그 칸의 업무를 놓인 순서대로, 완료 칸은 최근에 끝낸 순으로 준다. projectId가 있어야 한다. */
   column: uuid3.optional(),

@@ -1,7 +1,7 @@
 import type {
-  Activity, ApiToken, ArchivedProject, BoardSummary, BundleList, UserProject, Comment, TaskFile, Unread, CreateTaskBody, Holiday, Invite, Me, Page, ProjectDetail, ProjectSummary, Task, UpdateTaskBody, User,
+  Activity, ApiToken, ArchivedProject, BoardSummary, BundleList, UserProject, Comment, TaskFile, Unread, CreateTaskBody, DueRange, Holiday, Invite, Me, MyCounts, Page, ProjectBundles, ProjectDetail, ProjectSummary, Task, UpdateTaskBody, User,
 } from '@ilgam/contract';
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type InfiniteData, keepPreviousData, queryOptions, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
 
 export const useMe = () => useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/me') });
@@ -9,8 +9,20 @@ export const useMe = () => useQuery({ queryKey: ['me'], queryFn: () => api<Me>('
 export const useProjects = () =>
   useQuery({ queryKey: ['projects'], queryFn: () => api<Page<ProjectSummary>>('/projects'), select: (page) => page.items });
 
-export const useProject = (id: string | undefined) =>
-  useQuery({ queryKey: ['projects', id], queryFn: () => api<ProjectDetail>(`/projects/${id}`), enabled: !!id });
+/** 업무를 등록할 수 있는 프로젝트와, 따로 고르지 않았을 때 쓸 프로젝트(마지막에 등록한 곳) */
+export function useEditableProjects() {
+  const { data: me } = useMe();
+  const { data: projects } = useProjects();
+  const editable = projects?.filter((project) => project.canEdit);
+  return { editable, home: editable?.find((project) => project.id === me?.lastProjectId) ?? editable?.[0] };
+}
+
+const projectOptions = (id: string | undefined) => queryOptions({ queryKey: ['projects', id], queryFn: () => api<ProjectDetail>(`/projects/${id}`), enabled: !!id });
+export const useProject = (id: string | undefined) => useQuery(projectOptions(id));
+
+/** 여러 프로젝트의 상태와 멤버. 하나라도 아직 읽지 못했으면 undefined다. */
+export const useProjectDetails = (ids: string[]) =>
+  useQueries({ queries: ids.map(projectOptions), combine: (results) => (results.every((result) => result.data) ? results.map((result) => result.data!) : undefined) });
 
 /** 내가 만든 개인 토큰. 토큰 값은 들어 있지 않다. */
 export const useTokens = () => useQuery({ queryKey: ['tokens'], queryFn: () => api<Page<ApiToken>>('/tokens'), select: (page) => page.items });
@@ -33,12 +45,29 @@ export const useInvites = () =>
 export const useHolidays = () =>
   useQuery({ queryKey: ['holidays'], queryFn: () => api<Page<Holiday>>('/holidays'), select: (page) => page.items, staleTime: 10 * 60_000 });
 
-export const useTask = (id: string) => useQuery({ queryKey: ['tasks', 'detail', id], queryFn: () => api<Task>(`/tasks/${id}`) });
+/** 목록에서 이미 읽은 업무면 그 내용을 먼저 보이고 새로 읽는다. 업무를 차례로 넘길 때 상세가 비었다 차지 않는다. */
+export const useTask = (id: string) => {
+  const client = useQueryClient();
+  return useQuery({
+    queryKey: ['tasks', 'detail', id],
+    queryFn: () => api<Task>(`/tasks/${id}`),
+    placeholderData: () => {
+      for (const [, data] of client.getQueriesData<Partial<InfiniteData<Page<Task>>>>({ queryKey: ['tasks', 'list'] })) {
+        for (const page of data?.pages ?? []) {
+          const found = page.items.find((task) => task.id === id);
+          if (found) return found;
+        }
+      }
+      return undefined;
+    },
+  });
+};
 
 /** 다음 쪽을 읽는 사이에 다른 사람이 순서를 바꾸면 같은 항목이 두 쪽에 올 수 있어 id로 한 번만 남긴다. */
-function usePages<T extends { id: string }>(key: unknown[], path: string, keep = false) {
+function usePages<T extends { id: string }>(key: unknown[], path: string, keep = false, enabled = true) {
   return useInfiniteQuery({
     queryKey: key,
+    enabled,
     queryFn: ({ pageParam }) => api<Page<T>>(path + (pageParam ? `${path.includes('?') ? '&' : '?'}cursor=${encodeURIComponent(pageParam)}` : '')),
     initialPageParam: '',
     getNextPageParam: (page) => page.nextCursor,
@@ -70,21 +99,33 @@ export const useBoardSummary = (projectId: string, filter: BoardFilter) => {
   });
 };
 
-/** 현황판 한 칸의 카드. 놓인 순서대로 50건씩 읽는다. */
-export const useColumn = (projectId: string, statusId: string, filter: BoardFilter) => {
+/** 프로젝트에서 묶어 보는 업무 한 무리를 50건씩 읽는다. 상태를 주면 그 칸을 놓인 순서대로, 아니면 조건에 맞는 남은 업무를 마감일 순으로 준다. */
+export const useGroup = (projectId: string, filter: BoardFilter, statusId?: string, enabled = true) => {
   const params = boardParams(filter);
   params.set('projectId', projectId);
-  params.set('column', statusId);
-  return usePages<Task>(['tasks', 'list', 'column', params.toString()], `/tasks?${params}`, true);
+  if (statusId) params.set('column', statusId);
+  return usePages<Task>(['tasks', 'list', statusId ? 'column' : 'group', params.toString()], `/tasks?${params}`, true, enabled);
 };
 
 /** 묶음과 묶음별 업무 수. 업무가 바뀌면 수도 바뀌므로 업무 목록과 같은 열쇠 아래에 둔다. */
 export const useBundles = (projectId: string | undefined) =>
   useQuery({ queryKey: ['tasks', 'list', 'bundles', projectId], queryFn: () => api<BundleList>(`/projects/${projectId}/bundles`), enabled: !!projectId });
 
-export const useTasks = (filter: { projectId: string; bundleId?: string } | { assignee: 'me' }, done: boolean) => {
-  const query = new URLSearchParams({ ...filter, done: String(done) });
-  return usePages<Task>(['tasks', 'list', query.toString()], `/tasks?${query}`);
+/** 볼 수 있는 모든 프로젝트의 묶음과 업무 수. 왼쪽 메뉴에 쓴다. */
+export const useAllBundles = () =>
+  useQuery({
+    queryKey: ['tasks', 'list', 'bundles'], queryFn: () => api<Page<ProjectBundles>>('/projects/bundles'),
+    select: (page) => new Map(page.items.map((list) => [list.projectId, list])),
+  });
+
+/** 내가 맡은 남은 업무를 마감별로 센 수. 날짜가 바뀌면 다시 센다. */
+export const useMyCounts = (today: string) =>
+  useQuery({ queryKey: ['tasks', 'list', 'mine', today], queryFn: () => api<MyCounts>('/tasks/mine'), placeholderData: keepPreviousData });
+
+/** 내가 맡은 업무. due는 서버가 그날의 날짜로 거르므로 날짜가 바뀌면 다시 읽는다. */
+export const useMyTasks = (due: DueRange | undefined, done: boolean, today: string) => {
+  const query = new URLSearchParams({ assignee: 'me', ...(due && { due }), done: String(done) });
+  return usePages<Task>(['tasks', 'list', 'my', query.toString(), due ? today : ''], `/tasks?${query}`);
 };
 
 /** 볼 수 있는 모든 프로젝트에서 찾은 업무. query는 /tasks/search에 붙이는 조건이다. 업무가 바뀌면 함께 새로 읽도록 업무 목록과 같은 열쇠 아래에 둔다. */

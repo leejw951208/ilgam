@@ -15,6 +15,7 @@ import { ApiError, api, fieldError } from '@/lib/api';
 import { formatDate, formatDateTime } from '@/lib/dates';
 import { disablePush } from '@/lib/push';
 import { useHolidays, useInvites, useMe, useProjects, useSave, useUsers } from '@/lib/queries';
+import { unsent } from '@/lib/unsent';
 
 export default function SettingsPage() {
   const { data: me } = useMe();
@@ -57,6 +58,7 @@ function Account({ me }: { me: Me }) {
     }
     router.replace('/login');
     client.clear();
+    unsent.clear();
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -98,7 +100,7 @@ function Invites() {
             <Loadable query={projects}>{projects.data?.map((p) => (
               <label key={p.id} className="flex min-h-10 items-center gap-2">
                 <input
-                  type="checkbox" className="size-5 accent-done" checked={projectIds.includes(p.id)}
+                  type="checkbox" className="size-5 accent-accent" checked={projectIds.includes(p.id)}
                   onChange={(e) => setProjectIds(e.target.checked ? [...projectIds, p.id] : projectIds.filter((id) => id !== p.id))}
                 />
                 {p.name}

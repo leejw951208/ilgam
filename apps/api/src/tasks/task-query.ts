@@ -1,9 +1,10 @@
-import { type BoardSummary, type Page, type StatusKind, type Task, TASK_KEY } from '@ilgam/contract';
+import { type BoardSummary, type DueRange, type MyCounts, type Page, type StatusKind, type Task, TASK_KEY, weekEnd } from '@ilgam/contract';
 import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import type { CurrentUser } from '../accounts/sessions.js';
 import { badCursor, cursorTime, decodeCursor, encodeCursor, notYearZero, PAGE_SIZE } from '../common/cursor.js';
+import { seoulClock } from '../projects/slack.service.js';
 import type { Executor } from '../db/db.js';
 import { bundles, comments, taskFiles, projectMembers, projects, projectStatuses, projectTypes, tasks, users } from '../db/schema.js';
 
@@ -82,6 +83,33 @@ export async function findTask(db: Executor, user: CurrentUser, ref: string): Pr
   return row ? toTask(user, row) : null;
 }
 
+/** 여러 업무를 한꺼번에 읽는다. 볼 수 없거나 휴지통에 있는 업무는 빠진다. */
+export async function findTasks(db: Executor, user: CurrentUser, ids: string[]): Promise<Task[]> {
+  if (!ids.length) return [];
+  const rows = await select(db, user).where(and(inArray(tasks.id, ids), visible(user), isNull(tasks.deletedAt)));
+  return rows.map((row) => toTask(user, row));
+}
+
+/** 마감일이 그 범위에 드는 업무. 개수와 목록이 어긋나지 않게 함께 쓴다. */
+function dueIn(range: DueRange, now: Date): SQL {
+  const { today } = seoulClock(now);
+  if (range === 'late') return sql`${tasks.dueDate} < ${today}::date`;
+  if (range === 'today') return sql`${tasks.dueDate} = ${today}::date`;
+  return sql`(${tasks.dueDate} > ${today}::date and ${tasks.dueDate} <= ${weekEnd(today)}::date)`;
+}
+
+/** 내가 맡은 남은 업무를 마감별로 센다. 내 업무 목록과 같은 업무를 센다. */
+export async function countMine(db: Executor, user: CurrentUser, now = new Date()): Promise<MyCounts> {
+  const within = (range: DueRange) => sql<number>`(count(*) filter (where ${dueIn(range, now)}))::int`;
+  const [row] = await db
+    .select({ all: count(), late: within('late'), today: within('today'), week: within('week') })
+    .from(tasks)
+    .innerJoin(projects, eq(projects.id, tasks.projectId))
+    .leftJoin(myMembership, and(eq(myMembership.projectId, tasks.projectId), eq(myMembership.userId, user.id)))
+    .where(and(visible(user), eq(tasks.assigneeId, user.id), isNull(tasks.completedAt), isNull(tasks.deletedAt)));
+  return row!;
+}
+
 const openCursor = z.tuple([z.iso.date().refine(notYearZero).nullable(), cursorTime, z.uuid()]);
 // 완료 목록, 휴지통, 검색이 함께 쓴다.
 const timeCursor = z.tuple([cursorTime, z.uuid()]);
@@ -117,26 +145,33 @@ const matching = ({ bundleId, assigneeId, typeIds }: TaskFilter) => and(
 );
 
 /**
- * 현황판의 칸별, 사람별, 유형별 업무 수. 업무를 한 번만 훑어 (상태, 담당자, 유형, 묶음 조건)별로 센 뒤 나눠 담는다.
- * 사람별 수는 담당자 조건을, 유형별 수는 유형 조건을 빼고 센다(고르기 전에 몇 건인지 보이려고).
+ * 현황판의 칸별, 사람별, 묶음별, 유형별 업무 수. 업무를 한 번만 훑어 (상태, 담당자, 유형, 묶음)별로 센 뒤 나눠 담는다.
+ * 사람별 수는 담당자 조건을, 묶음별 수는 묶음 조건을, 유형별 수는 유형 조건을 빼고 센다(고르기 전에 몇 건인지 보이려고).
  */
 export async function boardSummary(db: Executor, projectId: string, filter: TaskFilter): Promise<BoardSummary> {
-  const inBundle = matching({ bundleId: filter.bundleId }) ?? sql`true`;
   const rows = await db
-    .select({ statusId: tasks.statusId, assigneeId: tasks.assigneeId, typeId: tasks.typeId, inBundle: sql<boolean>`${inBundle}`, n: count() })
+    .select({ statusId: tasks.statusId, assigneeId: tasks.assigneeId, typeId: tasks.typeId, bundleId: tasks.bundleId, n: count() })
     .from(tasks)
     .where(and(eq(tasks.projectId, projectId), isNull(tasks.deletedAt)))
-    .groupBy(tasks.statusId, tasks.assigneeId, tasks.typeId, sql`4`);
+    .groupBy(tasks.statusId, tasks.assigneeId, tasks.typeId, tasks.bundleId);
   const columns = new Map<string, number>();
   const people = new Map<string, { assigneeId: string | null; statusId: string; count: number }>();
+  const inBundles = new Map<string, { bundleId: string | null; statusId: string; count: number }>();
   const types = new Map<string, { typeId: string; count: number; total: number }>();
   for (const row of rows) {
     const byWho = !filter.assigneeId || (filter.assigneeId === 'none' ? row.assigneeId === null : row.assigneeId === filter.assigneeId);
     const byType = !filter.typeIds?.length || filter.typeIds.includes(row.typeId);
+    const byBundle = !filter.bundleId || (filter.bundleId === 'none' ? row.bundleId === null : row.bundleId === filter.bundleId);
     const type = types.get(row.typeId) ?? { typeId: row.typeId, count: 0, total: 0 };
     types.set(row.typeId, type);
     type.total += row.n;
-    if (!row.inBundle) continue;
+    if (byWho && byType) {
+      const key = `${row.bundleId} ${row.statusId}`;
+      const bundle = inBundles.get(key) ?? { bundleId: row.bundleId, statusId: row.statusId, count: 0 };
+      inBundles.set(key, bundle);
+      bundle.count += row.n;
+    }
+    if (!byBundle) continue;
     if (byWho) type.count += row.n;
     if (byType) {
       const key = `${row.assigneeId} ${row.statusId}`;
@@ -149,6 +184,7 @@ export async function boardSummary(db: Executor, projectId: string, filter: Task
   return {
     columns: [...columns].map(([statusId, n]) => ({ statusId, count: n })),
     people: [...people.values()],
+    bundles: [...inBundles.values()],
     types: [...types.values()],
   };
 }
@@ -163,6 +199,7 @@ function afterBoard(cursor: string): SQL {
 export interface TaskListQuery extends TaskFilter {
   projectId?: string;
   assignee?: 'me';
+  due?: DueRange;
   /** 현황판의 한 칸. 있으면 done은 보지 않는다. */
   column?: { id: string; kind: StatusKind };
   done: boolean;
@@ -187,6 +224,7 @@ export async function listTasks(
       visible(user),
       query.projectId ? eq(tasks.projectId, query.projectId) : undefined,
       query.assignee ? eq(tasks.assigneeId, user.id) : undefined,
+      query.due ? dueIn(query.due, new Date()) : undefined,
       matching(query),
       column ? eq(tasks.statusId, column.id) : undefined,
       deleted ? isNotNull(tasks.deletedAt) : isNull(tasks.deletedAt),

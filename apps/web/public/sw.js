@@ -11,6 +11,8 @@ const API = /^\/api\/(me|projects|tasks|news|holidays)(\/|$)/;
 const UNSAVED = /^\/api\/(projects\/[^/]+\/slack|tasks\/search)$/;
 /** 고치고 받은 응답이 조회 응답과 같은 자원 */
 const RESOURCE = /^\/api\/(me|projects\/[^/]+|tasks\/[^/]+)$/;
+/** 여러 업무를 한 번에 고치는 요청. 응답에 내용이 없다. */
+const MANY = '/api/tasks';
 const AUTH = /^\/api\/(auth\/|links\/)/;
 
 // 저장한 내용을 지울 때마다 올린다. 지우기 전에 보낸 요청의 응답이 뒤늦게 저장되는 것을 막는다.
@@ -58,6 +60,20 @@ async function change(event, url) {
   return response;
 }
 
+/** 한 번에 고친 업무들의 저장본을 지운다. 화면이 다시 읽기 전에 끊겨도 옛 상태나 담당자가 보이지 않게 한다. */
+async function changeMany(event, url) {
+  const asked = event.request.clone();
+  const response = await fetch(event.request);
+  if (response.ok) {
+    event.waitUntil((async () => {
+      const { tasks } = await asked.json();
+      const cache = await caches.open(DATA);
+      await Promise.all(tasks.map(({ id }) => cache.delete(`${url.href}/${id}`)));
+    })());
+  }
+  return response;
+}
+
 async function asset(event) {
   const saved = await (await caches.open(STATIC)).match(event.request.url);
   if (saved) return saved;
@@ -67,8 +83,8 @@ async function asset(event) {
 }
 
 const NOT_SAVED = `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>일감</title>
-<body style="margin:0;display:grid;min-height:100dvh;place-content:center;gap:12px;padding:20px;text-align:center;font-family:'Apple SD Gothic Neo','Noto Sans KR',sans-serif;color:#25231e">
-<h1 style="margin:0;font-size:22px">저장된 화면이 없습니다</h1><p style="margin:0;color:#585550">오프라인에서는 열어 본 화면만 볼 수 있습니다.</p><p style="margin:0"><a href="/" style="color:inherit">내 업무로 가기</a></p>`;
+<body style="margin:0;display:grid;min-height:100dvh;place-content:center;gap:12px;padding:20px;text-align:center;font-family:'Apple SD Gothic Neo','Noto Sans KR',sans-serif;color:#172030">
+<h1 style="margin:0;font-size:22px">저장된 화면이 없습니다</h1><p style="margin:0;color:#556173">오프라인에서는 열어 본 화면만 볼 수 있습니다.</p><p style="margin:0"><a href="/" style="color:inherit">내 업무로 가기</a></p>`;
 
 async function page(event, url) {
   try {
@@ -145,6 +161,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (request.method !== 'GET') {
     if (AUTH.test(url.pathname) || RESOURCE.test(url.pathname)) event.respondWith(change(event, url));
+    else if (request.method === 'PATCH' && url.pathname === MANY) event.respondWith(changeMany(event, url));
   } else if (request.mode === 'navigate') event.respondWith(page(event, url));
   else if (API.test(url.pathname) && !UNSAVED.test(url.pathname)) event.respondWith(read(event, url));
   else if (url.pathname.startsWith('/_next/static/')) event.respondWith(asset(event));

@@ -1,6 +1,6 @@
 import type { Task } from '@ilgam/contract';
 import { describe, expect, it } from 'vitest';
-import { daysLeft, formatDate, formatWhen, groupByDue, seoulDate } from './dates';
+import { daysLeft, formatDate, formatWhen, groupByDue, quickDues, seoulDate } from './dates';
 import { isComposingEnter } from './ime';
 import { ro } from './korean';
 
@@ -35,11 +35,23 @@ describe('formatWhen', () => {
 });
 
 describe('groupByDue', () => {
-  it('지난 마감, 오늘, 앞으로, 마감일 없음으로 나누고 빈 묶음은 뺀다', () => {
+  it('이번 주는 일요일까지로 나누고 빈 무리는 뺀다', () => {
     const task = (dueDate: string | null) => ({ dueDate }) as Task;
-    const groups = groupByDue([task('2026-12-28'), task('2026-12-29'), task('2027-01-01'), task(null)], '2026-12-29');
-    expect(groups.map((g) => [g.label, g.tasks.length])).toEqual([['지난 마감', 1], ['오늘', 1], ['앞으로', 1], ['마감일 없음', 1]]);
+    // 2026-12-29는 화요일이다.
+    const groups = groupByDue(['2026-12-28', '2026-12-29', '2026-12-30', '2027-01-03', '2027-01-04', null].map(task), '2026-12-29');
+    expect(groups.map((g) => [g.label, g.tasks.length])).toEqual([['지난 마감', 1], ['오늘', 1], ['이번 주', 2], ['다음 주부터', 1], ['마감일 없음', 1]]);
     expect(groupByDue([task(null)], '2026-12-29').map((g) => g.label)).toEqual(['마감일 없음']);
+    expect(groupByDue([task('2027-01-04')], '2027-01-03').map((g) => g.label)).toEqual(['다음 주부터']);
+  });
+});
+
+describe('quickDues', () => {
+  it('지난 날과 겹치는 날을 뺀다', () => {
+    const show = (today: string) => quickDues(today).map((day) => `${day.label} ${day.date.slice(5)}`);
+    expect(show('2026-12-29')).toEqual(['오늘 12-29', '내일 12-30', '이번 주 금요일 01-01', '다음 주 월요일 01-04']);
+    expect(show('2026-12-31')).toEqual(['오늘 12-31', '내일 01-01', '다음 주 월요일 01-04']);
+    expect(show('2027-01-02')).toEqual(['오늘 01-02', '내일 01-03', '다음 주 월요일 01-04']);
+    expect(show('2027-01-03')).toEqual(['오늘 01-03', '내일 01-04']);
   });
 });
 

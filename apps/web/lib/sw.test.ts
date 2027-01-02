@@ -40,11 +40,11 @@ function start() {
     },
     server: (_path: string, _method: string): Response | Promise<Response> => { throw new TypeError('offline'); },
     saved: () => [...stores.values()].flatMap((store) => [...store.keys()]).map((key) => key.replace(ORIGIN, '')),
-    request: async (path: string, method = 'GET', mode = 'cors') => {
+    request: async (path: string, method = 'GET', mode = 'cors', body?: object) => {
       const waits: Promise<unknown>[] = [];
       let answer: Promise<Response> | undefined;
       listeners.fetch!({
-        request: { url: ORIGIN + path, method, mode },
+        request: { url: ORIGIN + path, method, mode, clone: () => ({ json: async () => body }) },
         respondWith: (response: Promise<Response>) => { answer = response; },
         waitUntil: (work: Promise<unknown>) => waits.push(work),
       });
@@ -101,6 +101,18 @@ test('업무를 고치면 저장본도 바뀌고, 지우면 사라진다', async
   sw.server = () => new Response(null, { status: 204 });
   await sw.request('/api/tasks/1', 'DELETE');
   expect(sw.saved()).toEqual([]);
+});
+
+test('여러 업무를 한 번에 고치면 그 업무들의 저장본만 지우고, 실패하면 남겨 둔다', async () => {
+  sw.server = () => Response.json({});
+  for (const id of [1, 2, 3]) await sw.request(`/api/tasks/${id}`);
+  const body = { tasks: [{ id: 1 }, { id: 3 }] };
+  sw.server = () => new Response(null, { status: 400 });
+  expect((await sw.request('/api/tasks', 'PATCH', 'cors', body))!.status).toBe(400);
+  expect(sw.saved()).toHaveLength(3);
+  sw.server = () => new Response(null, { status: 204 });
+  await sw.request('/api/tasks', 'PATCH', 'cors', body);
+  expect(sw.saved()).toEqual(['/api/tasks/2']);
 });
 
 test('임시공휴일도 저장해 오프라인 달력에서 보인다', async () => {

@@ -1,9 +1,9 @@
 import {
-  type Activity, type Change, createTaskBody, type CreateTaskBody, cursorQuery, type Page, searchQuery, type StatusKind, type Task, taskQuery,
-  updateTaskBody, type UpdateTaskBody,
+  type Activity, type Change, createTaskBody, type CreateTaskBody, cursorQuery, type MyCounts, type Page, searchQuery, type StatusKind, type Task, taskQuery,
+  updateTaskBody, type UpdateTaskBody, updateTasksBody, type UpdateTasksBody,
 } from '@ilgam/contract';
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query } from '@nestjs/common';
-import { and, asc, desc, eq, isNotNull, isNull, min, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, min, ne, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { TokenAllowed, User } from '../accounts/auth.guard.js';
 import type { CurrentUser } from '../accounts/sessions.js';
@@ -15,13 +15,19 @@ import { activityLogs, bundles, projectMembers, projects, projectStatuses, proje
 import { canEdit, canManage, lockProject, projectAccess } from '../projects/access.js';
 import { plain, SlackService } from '../projects/slack.service.js';
 import { PushService } from '../push/push.service.js';
-import { findTask, listTasks, searchTasks } from './task-query.js';
+import { countMine, findTask, findTasks, listTasks, searchTasks } from './task-query.js';
 
 /** 현황판에서 이웃한 카드 사이에 두는 자리 값의 간격 */
 export const ORDER_GAP = 1000;
 
 /** 삭제한 사람이 스스로 되돌릴 수 있는 시간 */
 const UNDO_MS = 10 * 60_000;
+
+/** 여러 업무를 한 번에 바꿨을 때 Slack에 적는 업무 수 */
+const NEWS_LIMIT = 20;
+
+/** 저장한 뒤 알릴 변화. assignee는 새로 맡은 다른 사람의 이름이다. */
+interface News { assignee?: string; done?: boolean }
 
 /** 상태가 바뀔 때 시작일과 완료일에 생기는 변화 */
 export function statusDates(from: StatusKind, to: StatusKind, now: Date): { startedAt?: Date | null; completedAt?: Date | null } {
@@ -116,6 +122,12 @@ export class TasksController {
     return searchTasks(this.db, user, query);
   }
 
+  /** 내가 맡은 남은 업무를 마감별로 센다. */
+  @Get('mine')
+  mine(@User() user: CurrentUser): Promise<MyCounts> {
+    return countMine(this.db, user);
+  }
+
   @TokenAllowed()
   @Post()
   async create(@User() user: CurrentUser, @Body(new ZodPipe(createTaskBody)) body: CreateTaskBody): Promise<Task> {
@@ -168,9 +180,7 @@ export class TasksController {
   async update(
     @User() user: CurrentUser, @Param('id', IdPipe) id: string, @Body(new ZodPipe(updateTaskBody)) body: UpdateTaskBody,
   ): Promise<Task> {
-    // Slack에 알릴 변화
-    const news: { assignee?: string; done?: boolean } = {};
-    await this.db.transaction(async (tx) => {
+    const news = await this.db.transaction(async (tx) => {
       // 업무는 프로젝트를 옮기지 않으므로 잠그기 전에 읽어도 된다. 프로젝트를 업무보다 먼저 잡는다.
       const [found] = await tx.select({ projectId: tasks.projectId, statusId: tasks.statusId }).from(tasks).where(and(eq(tasks.id, id), isNull(tasks.deletedAt)));
       if (!found) throw notFound();
@@ -188,77 +198,150 @@ export class TasksController {
         throw new ApiError(409, 'CONFLICT', '다른 사람이 방금 이 업무를 옮겼습니다. 다시 해 보세요.');
       }
       await projectAccess(tx, user, projectId, 'edit');
-      const before = (await findTask(tx, user, id))!;
-      const set: Partial<typeof tasks.$inferInsert> = {};
-      const changes: Change[] = [];
-
-      if (body.title !== undefined && body.title !== before.title) {
-        set.title = body.title;
-        changes.push({ field: 'title', from: before.title, to: body.title });
-      }
-      if (body.description !== undefined && body.description !== before.description) {
-        set.description = body.description;
-        changes.push({ field: 'description', from: before.description, to: body.description });
-      }
-      if (body.typeId !== undefined && body.typeId !== before.type.id) {
-        const type = await this.findType(tx, projectId, body.typeId);
-        set.typeId = type.id;
-        changes.push({ field: 'type', from: before.type.name, to: type.name });
-      }
-      if (body.statusId !== undefined && body.statusId !== before.status.id) {
-        const [status] = await tx
-          .select().from(projectStatuses).where(and(eq(projectStatuses.projectId, projectId), eq(projectStatuses.id, body.statusId)));
-        if (!status) throw invalid({ statusId: '이 프로젝트에 없는 상태입니다.' });
-        set.statusId = status.id;
-        // 자리를 따로 정하지 않으면 옮겨 간 칸의 맨 위에 놓는다.
-        if (body.beforeId === undefined && body.afterId === undefined) set.boardOrder = await topOf(tx, projectId, status.id);
-        const dates = statusDates(before.status.kind, status.kind, new Date());
-        if (dates.startedAt !== undefined) set.startedAt = dates.startedAt;
-        if (dates.completedAt !== undefined) set.completedAt = dates.completedAt;
-        news.done = status.kind === 'done';
-        changes.push({ field: 'status', from: before.status.name, to: status.name });
-      }
-      if (body.bundleId !== undefined && body.bundleId !== (before.bundle?.id ?? null)) {
-        const name = body.bundleId ? await this.findBundle(tx, projectId, body.bundleId) : null;
-        set.bundleId = body.bundleId;
-        changes.push({ field: 'bundle', from: before.bundle?.name ?? null, to: name });
-      }
-      if (body.assigneeId !== undefined && body.assigneeId !== (before.assignee?.id ?? null)) {
-        const name = body.assigneeId ? await this.findAssignee(tx, projectId, body.assigneeId) : null;
-        set.assigneeId = body.assigneeId;
-        if (name && body.assigneeId !== user.id) news.assignee = name;
-        changes.push({ field: 'assignee', from: before.assignee?.name ?? null, to: name });
-      }
-      if (body.dueDate !== undefined && body.dueDate !== before.dueDate) {
-        set.dueDate = body.dueDate;
-        changes.push({ field: 'dueDate', from: before.dueDate, to: body.dueDate });
-      }
-      if (body.afterId !== undefined) set.boardOrder = await place(tx, projectId, set.statusId ?? before.status.id, id, { after: body.afterId });
-      else if (body.beforeId !== undefined) set.boardOrder = await place(tx, projectId, set.statusId ?? before.status.id, id, { before: body.beforeId });
-      if (!changes.length && set.boardOrder === undefined) return;
-      await tx.update(tasks).set({ ...set, updatedAt: new Date() }).where(eq(tasks.id, id));
-      // 칸 안에서 자리만 바꾼 것은 이력에 남기지 않는다.
-      if (changes.length) await record(tx, { action: 'task.updated', actorId: user.id, projectId, taskId: id, changes });
+      return this.apply(tx, user, projectId, id, body);
     });
     const task = await this.detail(user, id);
     if (news.assignee || news.done) this.announce(user, task, news);
     return task;
   }
 
-  /** 배정과 완료를 Slack에 알린다. 한 번에 둘 다 바꿨으면 한 글로 보낸다. */
-  private announce(user: CurrentUser, task: Task, { assignee, done }: { assignee?: string; done?: boolean }): void {
-    // 맡게 된 사람의 기기에도 알린다.
-    if (assignee && task.assignee) {
-      this.push.notify(task.assignee.id, task.project.id, {
-        title: `${user.name} 님이 업무를 배정했습니다`, body: `${task.key} ${task.title} · ${task.project.name}`, url: `/tasks/${task.id}`,
-      });
+  /**
+   * 여러 업무를 한 번에 바꾼다. 하나라도 바꿀 수 없으면 아무것도 바꾸지 않는다.
+   * 옮겨 간 칸에서는 먼저 적은 업무가 위에 놓이게 뒤에서부터 바꾼다.
+   */
+  @Patch()
+  @HttpCode(204)
+  async updateMany(@User() user: CurrentUser, @Body(new ZodPipe(updateTasksBody)) body: z.infer<typeof updateTasksBody>): Promise<void> {
+    const ids = body.tasks.map(({ id }) => id);
+    const live = and(inArray(tasks.id, ids), isNull(tasks.deletedAt));
+    const news = new Map<string, News>();
+    await this.db.transaction(async (tx) => {
+      const found = await tx.select({ projectId: tasks.projectId }).from(tasks).where(live);
+      if (found.length !== ids.length) throw notFound();
+      // 프로젝트, 칸, 업무 순으로, 저마다 id 순으로 잡는다. 카드를 옮기는 요청이 칸을 잡고 그 칸의 업무를 고치므로,
+      // 칸을 먼저 잡지 않으면 업무를 하나씩 나눠 쥔 채 서로 기다리다 멈춘다.
+      const projectIds = [...new Set(found.map(({ projectId }) => projectId))].sort();
+      for (const projectId of projectIds) {
+        await lockProject(tx, projectId, 'use');
+        await projectAccess(tx, user, projectId, 'edit');
+      }
+      // 읽고 나서 잡기 전에 다른 칸으로 옮겨진 업무가 있을 수 있어, 그 프로젝트의 칸을 모두 잡는다.
+      await tx.select({ id: projectStatuses.id }).from(projectStatuses)
+        .where(inArray(projectStatuses.projectId, projectIds)).orderBy(asc(projectStatuses.id)).for('no key update');
+      const locked = await tx.select({ id: tasks.id, projectId: tasks.projectId }).from(tasks).where(live).orderBy(asc(tasks.id)).for('update');
+      if (locked.length !== ids.length) throw notFound();
+      const projectOf = new Map(locked.map((task) => [task.id, task.projectId]));
+      for (const { id, ...change } of body.tasks.toReversed()) news.set(id, await this.apply(tx, user, projectOf.get(id)!, id, change));
+    });
+    if (body.undo) return;
+    const told = ids.filter((id) => news.get(id)!.assignee || news.get(id)!.done);
+    const changed = new Map((await findTasks(this.db, user, told)).map((task) => [task.id, task]));
+    this.announceMany(user, told.flatMap((id) => (changed.has(id) ? [{ task: changed.get(id)!, ...news.get(id)! }] : [])));
+  }
+
+  /** 잠가 둔 업무 하나를 고치고 이력을 남긴다. 저장이 끝난 뒤 알릴 변화를 돌려준다. */
+  private async apply(tx: Tx, user: CurrentUser, projectId: string, id: string, body: UpdateTaskBody & { order?: number }): Promise<News> {
+    const news: News = {};
+    const before = (await findTask(tx, user, id))!;
+    const set: Partial<typeof tasks.$inferInsert> = {};
+    const changes: Change[] = [];
+
+    if (body.title !== undefined && body.title !== before.title) {
+      set.title = body.title;
+      changes.push({ field: 'title', from: before.title, to: body.title });
     }
+    if (body.description !== undefined && body.description !== before.description) {
+      set.description = body.description;
+      changes.push({ field: 'description', from: before.description, to: body.description });
+    }
+    if (body.typeId !== undefined && body.typeId !== before.type.id) {
+      const type = await this.findType(tx, projectId, body.typeId);
+      set.typeId = type.id;
+      changes.push({ field: 'type', from: before.type.name, to: type.name });
+    }
+    if (body.statusId !== undefined && body.statusId !== before.status.id) {
+      const [status] = await tx
+        .select().from(projectStatuses).where(and(eq(projectStatuses.projectId, projectId), eq(projectStatuses.id, body.statusId)));
+      if (!status) throw invalid({ statusId: '이 프로젝트에 없는 상태입니다.' });
+      set.statusId = status.id;
+      // 자리를 따로 정하지 않으면 옮겨 간 칸의 맨 위에 놓는다.
+      if (body.beforeId === undefined && body.afterId === undefined) set.boardOrder = body.order ?? await topOf(tx, projectId, status.id);
+      const dates = statusDates(before.status.kind, status.kind, new Date());
+      if (dates.startedAt !== undefined) set.startedAt = dates.startedAt;
+      if (dates.completedAt !== undefined) set.completedAt = dates.completedAt;
+      news.done = status.kind === 'done';
+      changes.push({ field: 'status', from: before.status.name, to: status.name });
+    }
+    if (body.bundleId !== undefined && body.bundleId !== (before.bundle?.id ?? null)) {
+      const name = body.bundleId ? await this.findBundle(tx, projectId, body.bundleId) : null;
+      set.bundleId = body.bundleId;
+      changes.push({ field: 'bundle', from: before.bundle?.name ?? null, to: name });
+    }
+    if (body.assigneeId !== undefined && body.assigneeId !== (before.assignee?.id ?? null)) {
+      const name = body.assigneeId ? await this.findAssignee(tx, projectId, body.assigneeId) : null;
+      set.assigneeId = body.assigneeId;
+      if (name && body.assigneeId !== user.id) news.assignee = name;
+      changes.push({ field: 'assignee', from: before.assignee?.name ?? null, to: name });
+    }
+    if (body.dueDate !== undefined && body.dueDate !== before.dueDate) {
+      set.dueDate = body.dueDate;
+      changes.push({ field: 'dueDate', from: before.dueDate, to: body.dueDate });
+    }
+    if (body.afterId !== undefined) set.boardOrder = await place(tx, projectId, set.statusId ?? before.status.id, id, { after: body.afterId });
+    else if (body.beforeId !== undefined) set.boardOrder = await place(tx, projectId, set.statusId ?? before.status.id, id, { before: body.beforeId });
+    if (!changes.length && set.boardOrder === undefined) return news;
+    await tx.update(tasks).set({ ...set, updatedAt: new Date() }).where(eq(tasks.id, id));
+    // 칸 안에서 자리만 바꾼 것은 이력에 남기지 않는다.
+    if (changes.length) await record(tx, { action: 'task.updated', actorId: user.id, projectId, taskId: id, changes });
+    return news;
+  }
+
+  /** 배정과 완료를 Slack에 알린다. 한 번에 둘 다 바꿨으면 한 글로 보낸다. */
+  private announce(user: CurrentUser, task: Task, { assignee, done }: News): void {
+    if (assignee && task.assignee) this.pushAssigned(user, task.assignee.id, [task]);
     const actor = plain(user.name);
     this.slack.notify(task.project.id, (project) => [
       ...(assignee ? [`${actor} 님이 ${plain(assignee)} 님에게 업무를 배정했습니다`] : []),
       ...(done ? [`${actor} 님이 업무를 완료했습니다`] : []),
       `${this.slack.link(task)} · ${project}`,
     ].join('\n'));
+  }
+
+  /** 맡게 된 사람의 기기에 알린다. */
+  private pushAssigned(user: CurrentUser, userId: string, list: Task[]): void {
+    const [first] = list as [Task];
+    const names = [...new Map(list.map(({ project }) => [project.id, project.name])).values()];
+    this.push.notify(userId, first.project.id, list.length === 1
+      ? { title: `${user.name} 님이 업무를 배정했습니다`, body: `${first.key} ${first.title} · ${first.project.name}`, url: `/tasks/${first.id}` }
+      : { title: `${user.name} 님이 업무 ${list.length}개를 배정했습니다`, body: `${first.key} ${first.title} 외 ${list.length - 1}개 · ${names.join(', ')}`, url: '/' });
+  }
+
+  /** 한 번에 바꾼 업무는 모아서 알린다. 기기 알림은 사람마다 한 번, Slack은 채널이 프로젝트에 붙어 있어 프로젝트마다 한 번 보낸다. */
+  private announceMany(user: CurrentUser, changed: ({ task: Task } & News)[]): void {
+    const people = new Map<string, Task[]>();
+    const channels = new Map<string, { assignee?: string; list: Task[] }>();
+    for (const { task, assignee, done } of changed) {
+      if (assignee && task.assignee) {
+        people.set(task.assignee.id, [...(people.get(task.assignee.id) ?? []), task]);
+        const key = `${task.project.id} ${task.assignee.id}`;
+        channels.set(key, { assignee, list: [...(channels.get(key)?.list ?? []), task] });
+      }
+      if (done) {
+        const key = `${task.project.id} done`;
+        channels.set(key, { list: [...(channels.get(key)?.list ?? []), task] });
+      }
+    }
+    for (const [userId, list] of people) this.pushAssigned(user, userId, list);
+    const actor = plain(user.name);
+    for (const { assignee, list } of channels.values()) {
+      const count = list.length === 1 ? '업무를' : `업무 ${list.length}개를`;
+      const what = assignee ? `${actor} 님이 ${plain(assignee)} 님에게 ${count} 배정했습니다` : `${actor} 님이 ${count} 완료했습니다`;
+      this.slack.notify(list[0]!.project.id, (project) => (list.length === 1 ? [what, `${this.slack.link(list[0]!)} · ${project}`] : [
+        `${what} · ${project}`,
+        ...list.slice(0, NEWS_LIMIT).map((task) => `• ${this.slack.link(task)}`),
+        ...(list.length > NEWS_LIMIT ? [`외 ${list.length - NEWS_LIMIT}개`] : []),
+      ]).join('\n'));
+    }
   }
 
   /** 휴지통으로 옮긴다. 되돌릴 수 있는 삭제라 개인 토큰으로도 할 수 있다. 되돌리기와 완전 삭제는 화면에서만 한다. */
