@@ -10,7 +10,6 @@
 ## 필요한 것
 
 - Docker와 Docker Compose 2.24 이상, Git
-- 인터넷에서 쓰려면 도메인과 HTTPS ([HTTPS 준비](#https-준비))
 
 ## 설치
 
@@ -24,7 +23,7 @@ cp .env.example .env
 
 | 값 | 설명 |
 |---|---|
-| `APP_URL` | 브라우저에서 접속하는 주소. 예: `https://ilgam.example.com`. 실제 주소와 다르면 로그인할 수 없습니다 |
+| `APP_URL` | 브라우저에서 접속하는 주소. 기본값은 `http://localhost:3000`. localhost로만 쓰면 그대로 두고, [도메인을 연결](#도메인으로-접속하기)하면 그 주소로 바꿉니다. 로그인 확인과 초대·알림 링크에 쓰여서, 실제 주소와 다르면 로그인할 수 없습니다 |
 | `ADMIN_ID` | 첫 관리자 아이디. 영문 소문자, 숫자, `. _ -`로 3~30자 |
 | `ADMIN_PASSWORD` | 첫 관리자 비밀번호. 10자 이상. **꼭 적어야 합니다** |
 | `POSTGRES_PASSWORD` | DB 비밀번호. 영문과 숫자로만 정합니다 |
@@ -35,7 +34,7 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-처음에는 이미지를 만드느라 몇 분 걸릴 수 있습니다. 뜨지 않으면 `docker compose logs api`에서 이유를 확인합니다.
+처음에는 이미지를 만드느라 몇 분 걸릴 수 있습니다. 다 뜨면 그 컴퓨터에서 `http://localhost:3000`으로 접속합니다. 뜨지 않으면 `docker compose logs api`에서 이유를 확인합니다.
 
 ## 첫 로그인
 
@@ -43,30 +42,14 @@ docker compose up -d --build
 
 관리자는 사이트를 관리하는 계정이라 업무의 담당자가 될 수 없습니다. 업무를 맡을 사람은 본인을 포함해 설정 화면에서 초대 링크를 만들어 멤버로 가입합니다. 링크는 7일 동안 한 번 쓸 수 있습니다.
 
-## HTTPS 준비
+## 도메인으로 접속하기
 
-홈 화면 설치, 오프라인 조회, 푸시 알림은 HTTPS에서만 동작합니다. 로그인 정보도 보호되므로 인터넷에서 쓸 때는 꼭 준비하세요. 도메인을 서버에 연결하고, HTTPS를 처리하는 프로그램(리버스 프록시)이 3000 포트로 넘기게 합니다.
+설치하면 그 컴퓨터에서 `http://localhost:3000`으로 접속할 수 있습니다. 도메인, HTTPS, 리버스 프록시(nginx, Caddy, Cloudflare Tunnel 등)는 서버 환경에 맞게 직접 구성하세요. 다음 조건만 맞추면 됩니다.
 
-같은 서버에 설치한 [Caddy](https://caddyserver.com/docs/)를 쓰면 인증서를 자동으로 받습니다. `Caddyfile`은 이렇게 씁니다.
-
-```
-ilgam.example.com {
-	reverse_proxy 127.0.0.1:3000
-}
-```
-
-`.env`의 `APP_URL`을 `https://ilgam.example.com`으로 바꾸고 `docker compose up -d`를 실행합니다.
-
-3000 포트는 기본적으로 모든 네트워크에 열려 있어 HTTPS를 거치지 않고도 접속됩니다. 프록시를 쓰면 `docker-compose.override.yml` 파일을 만들어 서버 안에서만 접속되게 막으세요. Docker가 연 포트는 서버의 방화벽 설정(ufw 등)으로 막히지 않을 수 있습니다.
-
-```yaml
-services:
-  web:
-    ports: !override
-      - '127.0.0.1:3000:3000'
-```
-
-파일을 만든 뒤 `docker compose up -d`를 다시 실행합니다.
+- 프록시가 `http://127.0.0.1:3000`으로 요청을 넘깁니다.
+- `.env`의 `APP_URL`을 실제 접속 주소로 바꾸고 `docker compose up -d`를 실행합니다. 다르면 로그인할 수 없습니다.
+- HTTPS로 접속합니다. 로그인 정보를 보호하고, 홈 화면 설치·오프라인 조회·푸시 알림도 HTTPS에서만 동작합니다.
+- 프록시의 요청 크기 한도를 10MB보다 넉넉하게 잡습니다. 파일을 10MB까지 붙일 수 있는데, nginx는 기본 한도가 1MB라 `client_max_body_size`를 늘려야 합니다.
 
 ## 업데이트
 
