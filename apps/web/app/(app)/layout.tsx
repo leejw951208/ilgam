@@ -6,6 +6,7 @@ import { type ReactNode, Suspense, useEffect } from 'react';
 import { Icon, type IconName } from '@/components/marks';
 import { NewTaskProvider, useNewTask } from '@/components/new-task';
 import { OfflineSupport } from '@/components/offline';
+import { Shell } from '@/components/shell';
 import { Sidebar } from '@/components/sidebar';
 import { ToastProvider } from '@/components/toast';
 import { ErrorText } from '@/components/ui';
@@ -39,13 +40,12 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     <ToastProvider>
       <Suspense>
         <NewTaskProvider>
-          <div className="md:grid md:grid-cols-[204px_minmax(0,1fr)] trio:grid-cols-[224px_minmax(0,1fr)]">
-            <Sidebar me={me} />
+          <Shell menu={<Sidebar me={me} />}>
             <main className={`flex w-full min-w-0 flex-col pb-[calc(84px+env(safe-area-inset-bottom))] ${work ? 'md:h-dvh md:pb-0' : 'max-w-3xl gap-5 px-4 pt-[max(20px,env(safe-area-inset-top))] md:px-7 md:pt-[22px] md:pb-12'}`}>
               <OfflineSupport />
               {children}
             </main>
-          </div>
+          </Shell>
           <Tabs path={path} projectId={me.lastProjectId} />
         </NewTaskProvider>
       </Suspense>

@@ -20,6 +20,7 @@
 | 어디 | 지침 | 적용한 것 |
 |---|---|---|
 | 애플 [Split views](https://developer.apple.com/design/human-interface-guidelines/split-views), [Sidebars](https://developer.apple.com/design/human-interface-guidelines/sidebars) | 고른 것을 옆 칸에 이어 보이고, 고른 줄을 계속 표시한다. 메뉴는 두 단계까지 둔다 | 세 칸, 고른 줄 강조, 프로젝트 아래 묶음 |
+| 아틀라시안 [Layout](https://atlassian.design/components/navigation-system/layout/usage), W3C [Window Splitter](https://www.w3.org/WAI/ARIA/apg/patterns/windowsplitter/) | 메뉴 경계를 끌어 넓이를 바꾸고 본문은 남은 자리를 채운다. 경계는 화살표 키로도 움직인다 | 메뉴 넓이 조절 |
 | IBM [Data table](https://carbondesignsystem.com/components/data-table/usage/), [UI shell left panel](https://carbondesignsystem.com/components/UI-shell-left-panel/usage/) | 촘촘한 줄, 고르면 도구 줄이 한 번에 바꾸는 막대로 바뀐다 | 34px 줄, 고르기 막대 |
 | 구글 [Color roles](https://m3.material.io/styles/color/roles), 애플 [Color](https://developer.apple.com/design/human-interface-guidelines/color) | 색을 역할로 나누고, 색만으로 뜻을 전하지 않는다 | 강조색은 고른 것과 주된 버튼에만, 상태는 모양으로도 구별 |
 
@@ -52,7 +53,7 @@
 ## 5. 화면
 
 ### PC (768px 이상)
-- **메뉴 224px**: 로고와 새 소식 종, 새 업무(N), 검색, 내 업무(모두·지난 마감·오늘·이번 주와 개수), 프로젝트(남은 업무 수)와 그 아래 묶음(진행 막대, 완료/전체), 맨 아래 내 이름과 설정.
+- **메뉴 224px**(180~400px로 조절): 로고와 새 소식 종, 새 업무(N), 검색, 내 업무(모두·지난 마감·오늘·이번 주와 개수), 프로젝트(남은 업무 수)와 그 아래 묶음(진행 막대, 완료/전체), 맨 아래 내 이름과 설정. 오른쪽 경계를 끌거나 좌우 화살표로 넓이를 바꾸고, 두 번 누르면 원래대로 돌아간다. 프로젝트 이름 앞의 화살표로 묶음을 접는다. 넓이와 접은 프로젝트는 기기에 기억한다.
   - 묶음 추가와 "묶음 없음"은 지금 보는 프로젝트 아래에만 보인다(설계안). 프로젝트 제목을 누르면 모든 프로젝트 화면으로 간다.
 - **내 업무**: 마감별·상태별·프로젝트별로 묶어 본다. 맨 위에 제목만 적는 등록 줄. 완료한 업무는 맨 아래에 접어 둔다.
   - 이번 주는 내일부터 이번 주 일요일까지다.

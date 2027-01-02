@@ -7,6 +7,7 @@ import { type FormEvent, type ReactNode, useState } from 'react';
 import { api } from '@/lib/api';
 import { isComposingEnter } from '@/lib/ime';
 import { useAllBundles, useMyCounts, useProjects, useSave } from '@/lib/queries';
+import { useStoredText } from '@/lib/use-stored';
 import { useToday } from '@/lib/use-today';
 import { Avatar, Icon, type IconName, Logo, Progress } from './marks';
 import { useNewTask } from './new-task';
@@ -24,7 +25,8 @@ export const DUE_VIEWS: { due?: DueRange; name: string; icon: IconName; href: st
 
 const LINE = 'group flex w-full shrink-0 items-center gap-[9px] rounded-md text-nav hover:bg-ground-hover aria-[current]:bg-ground-on aria-[current]:font-semibold aria-[current]:text-ground-on-ink';
 const ROW = `${LINE} h-8 px-2.5`;
-const SUB = `${LINE} h-[30px] pr-2.5 pl-5`;
+const PROJECT = `${LINE} h-8 pr-2.5 pl-[29px]`;
+const SUB = `${LINE} @container h-[30px] pr-2.5 pl-[35px]`;
 const COUNT = 'ml-auto shrink-0 text-nav-muted group-aria-[current]:text-inherit';
 const INPUT = 'h-9 w-full rounded-[7px] border border-edge bg-surface px-2.5';
 
@@ -37,10 +39,11 @@ export function Sidebar({ me }: { me: Me }) {
   const { data: projects } = useProjects();
   const { data: bundles } = useAllBundles();
   const { data: counts } = useMyCounts(useToday());
+  const { folded, toggle } = useFolded();
   const current = (active: boolean) => (active ? 'page' : undefined);
   const due = params.get('due') ?? undefined;
   return (
-    <aside className="sticky top-0 hidden h-dvh flex-col overflow-y-auto border-r border-ground-line bg-ground px-2.5 pt-2.5 pb-3 [scrollbar-width:thin] md:flex">
+    <aside id="menu" className="sticky top-0 hidden h-dvh flex-col overflow-y-auto border-r border-ground-line bg-ground px-2.5 pt-2.5 pb-3 [scrollbar-width:thin] md:flex">
       <div className="mb-2 flex h-[38px] shrink-0 items-center justify-between pl-[9px]">
         <Link href="/" className="rounded-md"><Logo /></Link>
         <NewsBell align="left" />
@@ -64,7 +67,7 @@ export function Sidebar({ me }: { me: Me }) {
         {projects?.map((project) => (
           <ProjectRows
             key={project.id} project={project} list={bundles?.get(project.id)} here={path === `/projects/${project.id}`}
-            inside={path.startsWith(`/projects/${project.id}`)} chosen={params.get('bundle')}
+            inside={path.startsWith(`/projects/${project.id}`)} chosen={params.get('bundle')} folded={folded.includes(project.id)} onToggle={() => toggle(project.id)}
           />
         ))}
         <div className="mt-auto pt-3">
@@ -77,6 +80,17 @@ export function Sidebar({ me }: { me: Me }) {
   );
 }
 
+/** 접어 둔 프로젝트들. 기기에 기억한다. */
+function useFolded() {
+  const [stored, store] = useStoredText('ilgam.menu.folded');
+  const folded = stored?.split(',') ?? [];
+  const toggle = (id: string) => {
+    const next = folded.includes(id) ? folded.filter((each) => each !== id) : [...folded, id];
+    store(next.join(',') || null);
+  };
+  return { folded, toggle };
+}
+
 interface ProjectRowsProps {
   project: ProjectSummary;
   list?: { items: Bundle[]; all: StatusCounts; none: StatusCounts };
@@ -85,10 +99,13 @@ interface ProjectRowsProps {
   /** 설정까지 포함해 이 프로젝트 안에 있는지 */
   inside: boolean;
   chosen: string | null;
+  /** 아래의 묶음을 접어 두었는지 */
+  folded: boolean;
+  onToggle: () => void;
 }
 
-/** 프로젝트와 그 아래 묶음. 묶음에는 완료한 만큼을 보인다. */
-function ProjectRows({ project, list, here, inside, chosen }: ProjectRowsProps) {
+/** 프로젝트와 그 아래 묶음. 묶음에는 완료한 만큼을 보이고, 이름 앞의 화살표로 접는다. */
+function ProjectRows({ project, list, here, inside, chosen, folded, onToggle }: ProjectRowsProps) {
   const base = `/projects/${project.id}`;
   const bundle = (key: string, name: string, counts: StatusCounts) => {
     const total = counts.todo + counts.in_progress + counts.custom + counts.done;
@@ -98,20 +115,38 @@ function ProjectRows({ project, list, here, inside, chosen }: ProjectRowsProps) 
         aria-label={`${name}, ${total}개 중 ${counts.done}개 완료`} title={name} className={SUB}
       >
         <span className="min-w-0 flex-1 truncate">{name}</span>
-        <Progress done={counts.done} total={total} />
+        {/* 메뉴를 좁히면 막대를 빼고 이름을 더 보인다. */}
+        <span className="hidden shrink-0 @min-[155px]:flex"><Progress done={counts.done} total={total} /></span>
         <span className="min-w-[26px] shrink-0 text-right text-nav-muted group-aria-[current]:text-inherit">{counts.done}/{total}</span>
       </Link>
     );
   };
+  const adding = inside && project.canEdit;
+  const foldable = !!list?.items.length || adding;
   return (
     <>
-      <Link href={base} aria-current={here && !chosen ? 'page' : undefined} title={project.name} className={ROW}>
-        <span className="min-w-0 truncate">{project.name}</span>
-        {list && <span className={COUNT} aria-label={`남은 업무 ${list.all.todo + list.all.in_progress + list.all.custom}개`}>{list.all.todo + list.all.in_progress + list.all.custom}</span>}
-      </Link>
-      {list?.items.map((each) => bundle(each.id, each.name, each.counts))}
-      {inside && !!list?.items.length && bundle('none', '묶음 없음', list.none)}
-      {inside && project.canEdit && <AddBundle projectId={project.id} />}
+      <div className="relative shrink-0">
+        {foldable && (
+          <button
+            type="button" aria-expanded={!folded} aria-label={`${project.name} 묶음`} title={folded ? '묶음 펼치기' : '묶음 접기'} onClick={onToggle}
+            className="absolute top-1 left-[3px] z-1 grid size-6 place-items-center rounded-md text-nav-muted outline-offset-0 hover:bg-ink/8 hover:text-ink"
+          >
+            <Icon name={folded ? 'right' : 'down'} className="size-[15px]" />
+          </button>
+        )}
+        {/* 보고 있는 묶음이 접혀 있으면 어디에 있는지 알 수 있게 프로젝트에 표시한다. */}
+        <Link href={base} aria-current={here && !chosen ? 'page' : here && folded ? 'true' : undefined} title={project.name} className={PROJECT}>
+          <span className="min-w-0 truncate">{project.name}</span>
+          {list && <span className={COUNT} aria-label={`남은 업무 ${list.all.todo + list.all.in_progress + list.all.custom}개`}>{list.all.todo + list.all.in_progress + list.all.custom}</span>}
+        </Link>
+      </div>
+      {!folded && (
+        <>
+          {list?.items.map((each) => bundle(each.id, each.name, each.counts))}
+          {inside && !!list?.items.length && bundle('none', '묶음 없음', list.none)}
+          {adding && <AddBundle projectId={project.id} />}
+        </>
+      )}
     </>
   );
 }
