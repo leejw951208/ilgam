@@ -1,5 +1,11 @@
 @import 'tailwindcss';
 
+/* 기기마다 글자 모양이 다르지 않게 글꼴을 함께 배포한다(IBM/plex의 @ibm/plex-sans-kr 1.1.0, 허가 조건은 fonts/OFL.txt). 받기 전에는 기기 글꼴로 보인다. */
+@font-face { font-family: 'IBM Plex Sans KR'; font-weight: 400; font-display: swap; src: url('./fonts/IBMPlexSansKR-Regular.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans KR'; font-weight: 500; font-display: swap; src: url('./fonts/IBMPlexSansKR-Medium.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans KR'; font-weight: 600; font-display: swap; src: url('./fonts/IBMPlexSansKR-SemiBold.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans KR'; font-weight: 700; font-display: swap; src: url('./fonts/IBMPlexSansKR-Bold.woff2') format('woff2'); }
+
 @theme {
   /* 메뉴, 목록, 상세를 나란히 두는 폭. 더 좁으면 상세가 목록 위에 겹쳐 뜬다. */
   --breakpoint-trio: 73.8125rem;
