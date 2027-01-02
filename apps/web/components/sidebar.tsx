@@ -107,6 +107,9 @@ interface ProjectRowsProps {
 /** 프로젝트와 그 아래 묶음. 묶음에는 완료한 만큼을 보이고, 이름 앞의 화살표로 접는다. */
 function ProjectRows({ project, list, here, inside, chosen, folded, onToggle }: ProjectRowsProps) {
   const base = `/projects/${project.id}`;
+  const ratio = ({ todo, in_progress, custom, done }: StatusCounts) => `${done}/${todo + in_progress + custom + done}`;
+  // 숫자 자리를 가장 긴 것에 맞춰 막대가 줄마다 어긋나지 않게 한다. 빗금은 숫자보다 좁다.
+  const longest = Math.max(3, ...(list ? [...list.items.map((each) => each.counts), ...(inside ? [list.none] : [])] : []).map((counts) => ratio(counts).length));
   const bundle = (key: string, name: string, counts: StatusCounts) => {
     const total = counts.todo + counts.in_progress + counts.custom + counts.done;
     return (
@@ -115,9 +118,9 @@ function ProjectRows({ project, list, here, inside, chosen, folded, onToggle }: 
         aria-label={`${name}, ${total}개 중 ${counts.done}개 완료`} title={name} className={SUB}
       >
         <span className="min-w-0 flex-1 truncate">{name}</span>
-        {/* 메뉴를 좁히면 막대를 빼고 이름을 더 보인다. */}
-        <span className="hidden shrink-0 @min-[155px]:flex"><Progress done={counts.done} total={total} /></span>
-        <span className="min-w-[26px] shrink-0 text-right text-nav-muted group-aria-[current]:text-inherit">{counts.done}/{total}</span>
+        {/* 메뉴를 넓히면 길어지고, 좁히면 이름이 보이도록 더 빨리 짧아진다. */}
+        <Progress done={counts.done} total={total} className="w-[calc(40cqw-36px)]" />
+        <span className="shrink-0 text-right text-nav-muted group-aria-[current]:text-inherit" style={{ minWidth: `${longest - 0.4}ch` }}>{ratio(counts)}</span>
       </Link>
     );
   };
