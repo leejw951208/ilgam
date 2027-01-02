@@ -1,4 +1,5 @@
-import type { Task } from '@ilgam/contract';
+import { type Task, weekEnd } from '@ilgam/contract';
+import { addDays } from './calendar';
 
 const seoul = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' });
 const WEEKDAYS = '일월화수목금토';
@@ -33,14 +34,23 @@ export function formatWhen(iso: string, today = seoulDate()): string {
   return `${label} ${time.format(at)}`;
 }
 
-export function groupByDue(tasks: Task[], today = seoulDate()): { label: string; tasks: Task[] }[] {
-  const groups = [
-    { label: '지난 마감', has: (due: string | null) => due !== null && due < today },
-    { label: '오늘', has: (due: string | null) => due === today },
-    { label: '앞으로', has: (due: string | null) => due !== null && due > today },
-    { label: '마감일 없음', has: (due: string | null) => due === null },
+/** 마감일을 빠르게 고르는 날. 이미 지났거나 앞의 것과 겹치는 날은 뺀다. */
+export function quickDues(today: string): { label: string; date: string }[] {
+  const sunday = weekEnd(today);
+  const days = [
+    { label: '오늘', date: today },
+    { label: '내일', date: addDays(today, 1) },
+    { label: '이번 주 금요일', date: addDays(sunday, -2) },
+    { label: '다음 주 월요일', date: addDays(sunday, 1) },
   ];
-  return groups
-    .map(({ label, has }) => ({ label, tasks: tasks.filter((t) => has(t.dueDate)) }))
-    .filter((g) => g.tasks.length > 0);
+  return days.filter(({ date }, i) => date >= today && days.findIndex((day) => day.date === date) === i);
+}
+
+/** 마감별로 나눈다. 이번 주는 내일부터 일요일까지다. 비어 있는 무리는 뺀다. */
+export function groupByDue(tasks: Task[], today = seoulDate()): { label: string; tasks: Task[] }[] {
+  const end = weekEnd(today);
+  const labelOf = (due: string | null) => (due === null ? '마감일 없음' : due < today ? '지난 마감' : due === today ? '오늘' : due <= end ? '이번 주' : '다음 주부터');
+  return ['지난 마감', '오늘', '이번 주', '다음 주부터', '마감일 없음']
+    .map((label) => ({ label, tasks: tasks.filter((task) => labelOf(task.dueDate) === label) }))
+    .filter((group) => group.tasks.length > 0);
 }

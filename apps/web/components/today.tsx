@@ -6,5 +6,5 @@ const long = new Intl.DateTimeFormat('ko-KR', { timeZone: 'UTC', month: 'long', 
 
 export function Today() {
   const today = useToday();
-  return <p className="text-muted md:text-[15px]">{long.format(new Date(today))}</p>;
+  return <p className="text-muted md:text-[14px]">{long.format(new Date(today))}</p>;
 }

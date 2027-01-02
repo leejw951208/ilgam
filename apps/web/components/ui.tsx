@@ -16,7 +16,7 @@ export function Field({ label, error, hint, ...input }: { label: string; error?:
 }
 
 export const ErrorText = ({ error }: { error: unknown }) =>
-  error ? <p role="alert" className="text-sm text-late">{error instanceof Error ? error.message : '문제가 생겼습니다.'}</p> : null;
+  error ? <p role="alert" className="text-sm font-medium text-late">{error instanceof Error ? error.message : '문제가 생겼습니다.'}</p> : null;
 
 export function Loadable({ query, children }: { query: { isPending: boolean; error: unknown; data: unknown }; children: ReactNode }) {
   if (query.data !== undefined) return children;
@@ -44,7 +44,7 @@ export function LinkBox({ url, note, label = '링크' }: { url: string; note: st
     else setCopied(document.execCommand('copy'));
   };
   return (
-    <div className="rounded-md bg-now-soft p-3">
+    <div className="rounded-md bg-soft p-3">
       <p className="mb-2 text-sm">{note}</p>
       <div className="flex gap-2">
         <input ref={input} readOnly value={url} aria-label={label} className="field" onFocus={(e) => e.target.select()} />

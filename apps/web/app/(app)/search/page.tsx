@@ -4,8 +4,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/marks';
 import { NewsBell } from '@/components/project-tools';
-import { TaskHeader, TaskRow } from '@/components/task-list';
-import { TaskScreen } from '@/components/task-screen';
+import { Empty, Group, ListArea, TaskRow } from '@/components/task-list';
+import { TaskScreen, TopBar } from '@/components/task-screen';
 import { Loadable, MoreButton } from '@/components/ui';
 import { useOffline } from '@/lib/offline';
 import { useBundles, useMe, useProject, useProjects, useSearch } from '@/lib/queries';
@@ -71,67 +71,69 @@ export default function SearchPage() {
   };
 
   return (
-    <TaskScreen>
-      <header className="flex items-baseline gap-3 md:pt-[22px] md:pb-[18px]">
-        <h1 className="title">검색</h1>
-        <p className="text-muted md:text-[15px]">볼 수 있는 모든 프로젝트에서 찾습니다</p>
-        {/* PC에서는 왼쪽 메뉴의 로고 옆에 있다. */}
-        <div className="ml-auto self-center md:hidden"><NewsBell /></div>
-      </header>
-      <div role="search" className="@container">
-        <div className="flex min-h-[52px] flex-wrap items-center gap-x-1 rounded-[7px] border-[1.5px] border-edge py-1 pr-2 focus-within:border-accent focus-within:ring-3 focus-within:ring-now-soft @4xl:flex-nowrap @4xl:py-0">
-          <label className="flex min-w-0 flex-1 basis-60 items-center">
-            <span className="flex shrink-0 items-center pr-3 pl-3.5"><Icon name="search" /></span>
-            <input
-              ref={input} className="h-10 w-full min-w-0 text-base font-medium outline-none placeholder:font-normal placeholder:text-quiet" aria-label="찾는 말" placeholder="제목이나 설명에 든 말, 업무 번호" maxLength={100} enterKeyHint="search"
-              value={text} onChange={(e) => setText(e.target.value)}
-            />
-          </label>
-          <div className="flex basis-full flex-wrap items-center pl-1.5 text-muted @4xl:basis-auto @4xl:flex-nowrap @4xl:pl-0">
-            <select className="pick" aria-label="프로젝트" value={chosen.project} onChange={(e) => chooseProject(e.target.value)}>
-              <option value="">모든 프로젝트</option>
-              {projects?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-            {!!bundles?.items.length && (
-              <select className="pick" aria-label="묶음" value={chosen.bundle} onChange={(e) => change({ bundle: e.target.value })}>
-                <option value="">모든 묶음</option>
-                {bundles.items.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                <option value="none">묶음 없음</option>
-              </select>
-            )}
-            {project && (
-              <select className="pick" aria-label="유형" value={chosen.type} onChange={(e) => change({ type: e.target.value })}>
-                <option value="">모든 유형</option>
-                {project.types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-              </select>
-            )}
-            <select className="pick" aria-label="담당자" value={chosen.assignee} onChange={(e) => change({ assignee: e.target.value })}>
-              <option value="">모든 담당자</option>
-              {me && <option value={me.id}>나</option>}
-              {project?.members.filter((m) => m.id !== me?.id).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-              <option value="none">담당자 없음</option>
-            </select>
-            <select className="pick" aria-label="완료 여부" value={chosen.state} onChange={(e) => change({ state: e.target.value })}>
-              <option value="">남은 업무와 완료</option>
-              <option value="open">남은 업무</option>
-              <option value="done">완료한 업무</option>
-            </select>
-            {narrowed && <button type="button" className="btn-text shrink-0" onClick={clear}>조건 지우기</button>}
-          </div>
+    <TaskScreen
+      scope={query.toString()}
+      header={(
+        <TopBar>
+          <h1 className="title shrink-0">검색</h1>
+          <p className="truncate text-muted max-md:hidden">볼 수 있는 모든 프로젝트에서 찾습니다</p>
+          <div className="ml-auto md:hidden"><NewsBell /></div>
+        </TopBar>
+      )}
+    >
+      <div role="search" className="shrink-0 border-b border-line px-3.5 pt-1 pb-3 md:px-5 md:pt-3">
+        <label className="flex h-[46px] items-center gap-2.5 rounded-[9px] bg-mist px-3.5 text-muted focus-within:bg-surface focus-within:shadow-[0_0_0_2px_var(--color-accent)] md:h-[38px]">
+          <Icon name="search" className="size-[19px]" />
+          <input
+            ref={input} className="h-full w-full min-w-0 bg-transparent text-ink outline-none" aria-label="찾는 말" placeholder="제목이나 설명에 든 말, 업무 번호" maxLength={100} autoComplete="off" enterKeyHint="search"
+            value={text} onChange={(e) => setText(e.target.value)}
+          />
+        </label>
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        <select className="select" aria-label="프로젝트" value={chosen.project} onChange={(e) => chooseProject(e.target.value)}>
+          <option value="">모든 프로젝트</option>
+          {projects?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+        {!!bundles?.items.length && (
+          <select className="select" aria-label="묶음" value={chosen.bundle} onChange={(e) => change({ bundle: e.target.value })}>
+            <option value="">모든 묶음</option>
+            {bundles.items.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            <option value="none">묶음 없음</option>
+          </select>
+        )}
+        {project && (
+          <select className="select" aria-label="유형" value={chosen.type} onChange={(e) => change({ type: e.target.value })}>
+            <option value="">모든 유형</option>
+            {project.types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        )}
+        <select className="select" aria-label="담당자" value={chosen.assignee} onChange={(e) => change({ assignee: e.target.value })}>
+          <option value="">모든 담당자</option>
+          {me && <option value={me.id}>나</option>}
+          {project?.members.filter((m) => m.id !== me?.id).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          <option value="none">담당자 없음</option>
+        </select>
+        <select className="select" aria-label="완료 여부" value={chosen.state} onChange={(e) => change({ state: e.target.value })}>
+          <option value="">남은 업무와 완료</option>
+          <option value="open">남은 업무</option>
+          <option value="done">완료한 업무</option>
+        </select>
+          {narrowed && <button type="button" className="btn-text shrink-0" onClick={clear}>조건 지우기</button>}
         </div>
       </div>
-      <section className="@container" aria-label="찾은 업무">
-        <TaskHeader show={chosen.project ? 'assignee' : 'project'} />
-        {found.data === undefined && offline ? (
-          <p className="py-10 text-center text-muted">오프라인에서는 검색할 수 없습니다. 연결된 뒤 다시 찾아보세요.</p>
-        ) : (
+      <ListArea keys={tasks.map((task) => task.key)}>
+        {found.data === undefined && offline ? <Empty>오프라인에서는 검색할 수 없습니다. 연결된 뒤 다시 찾아보세요.</Empty> : (
           <Loadable query={found}>
-            {!tasks.length && <p className="py-10 text-center text-muted">{narrowed ? '조건에 맞는 업무가 없습니다.' : '업무가 없습니다.'}</p>}
-            <ul>{tasks.map((task) => <TaskRow key={task.id} task={task} today={today} show={chosen.project ? 'assignee' : 'project'} />)}</ul>
-            <MoreButton query={found} />
+            {!tasks.length && <Empty>{narrowed ? '조건에 맞는 업무가 없습니다.' : '업무가 없습니다.'}</Empty>}
+            {tasks.length > 0 && (
+              <Group name={narrowed ? '찾은 업무' : '최근에 등록한 업무'} count={found.hasNextPage ? undefined : tasks.length}>
+                <ul>{tasks.map((task) => <TaskRow key={task.id} task={task} today={today} extra={chosen.project ? 'bundle' : 'project'} />)}</ul>
+              </Group>
+            )}
+            <div className="px-5 empty:hidden"><MoreButton query={found} /></div>
           </Loadable>
         )}
-      </section>
+      </ListArea>
     </TaskScreen>
   );
 }

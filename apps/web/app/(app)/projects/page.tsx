@@ -42,7 +42,7 @@ function CreateProject() {
   const router = useRouter();
   const [name, setName] = useState('');
   const [key, setKey] = useState('');
-  const create = useSave((body: { name: string; key: string }) => api<ProjectDetail>('/projects', 'POST', body), 'projects');
+  const create = useSave((body: { name: string; key: string }) => api<ProjectDetail>('/projects', 'POST', body), 'projects', 'tasks');
   const submit = (e: FormEvent) => {
     e.preventDefault();
     create.mutate({ name, key }, { onSuccess: (project) => router.push(`/projects/${project.id}`) });
@@ -59,7 +59,7 @@ function CreateProject() {
         <button className="btn btn-main shrink-0" disabled={create.isPending || !name.trim() || !key.trim()}>만들기</button>
       </div>
       <p className="mt-2 text-sm text-muted">키는 업무 번호 앞에 붙습니다(예: WEB-12). 영문으로 시작하는 영문·숫자 2~10자로 정합니다.</p>
-      <p className="mt-1 text-sm text-muted">만들면 그 프로젝트의 현황판이 열립니다. 함께 쓸 멤버는 프로젝트 이름 옆의 설정(톱니)에서 넣습니다.</p>
+      <p className="mt-1 text-sm text-muted">만들면 그 프로젝트가 열립니다. 함께 쓸 멤버는 그 화면 위쪽의 프로젝트 설정에서 넣습니다.</p>
       <ErrorText error={create.error} />
     </form>
   );

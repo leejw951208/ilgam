@@ -5,32 +5,31 @@ import { type FormEvent, type KeyboardEvent, useState } from 'react';
 import { api } from '@/lib/api';
 import { formatWhen } from '@/lib/dates';
 import { useComments, useMe, useSave } from '@/lib/queries';
+import { unsent } from '@/lib/unsent';
 import { useToday } from '@/lib/use-today';
 import { Avatar } from './marks';
 import { ErrorText, Loadable, MoreButton } from './ui';
 
-/** 보내지 않은 글. 다른 업무를 보고 와도 남게 업무별로 둔다. */
-const unsent = new Map<string, string>();
-
-const BOX = 'block field-sizing-content w-full resize-none rounded-md border border-edge bg-surface px-3 py-2 text-base leading-6 placeholder:text-quiet md:text-[15px]';
-const SMALL = 'h-8 rounded-[5px] px-2.5 text-[13px] font-medium';
+const BOX = 'block field-sizing-content w-full resize-none rounded-md border border-edge bg-surface px-3 py-2 text-base leading-6 md:text-[14px]';
+const SMALL = 'h-8 rounded-[7px] px-2.5 text-[13px] font-medium';
 
 /** 글을 쓰는 중의 Enter는 줄바꿈이고, Ctrl이나 ⌘와 함께 누르면 보낸다. */
 const isSend = (e: KeyboardEvent) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing;
 
 function Write({ taskId }: { taskId: string }) {
-  const [text, setText] = useState(unsent.get(taskId) ?? '');
+  const name = `comment ${taskId}`;
+  const [text, setText] = useState(unsent.get(name) ?? '');
   const create = useSave((body: string) => api<Comment>(`/tasks/${taskId}/comments`, 'POST', { body }), 'tasks');
   const change = (value: string) => {
     setText(value);
-    if (value) unsent.set(taskId, value);
-    else unsent.delete(taskId);
+    if (value) unsent.set(name, value);
+    else unsent.delete(name);
   };
   const send = (e?: FormEvent) => {
     e?.preventDefault();
     if (!text.trim() || create.isPending) return;
     // 보내는 동안 더 적었으면 지우지 않는다.
-    create.mutate(text, { onSuccess: () => { if ((unsent.get(taskId) ?? '') === text) change(''); } });
+    create.mutate(text, { onSuccess: () => { if ((unsent.get(name) ?? '') === text) change(''); } });
   };
   return (
     <form onSubmit={send} className="mb-3">
@@ -40,8 +39,8 @@ function Write({ taskId }: { taskId: string }) {
       />
       <div className="mt-2 flex items-center justify-end gap-3">
         <div className="mr-auto min-w-0"><ErrorText error={create.error} /></div>
-        <span className="hidden text-[13px] text-quiet md:inline">Ctrl+Enter로 등록</span>
-        <button className={`${SMALL} bg-accent font-bold text-white hover:bg-done`} disabled={create.isPending || !text.trim()}>등록</button>
+        <span className="hidden text-[13px] text-muted md:inline">Ctrl+Enter로 등록</span>
+        <button className={`${SMALL} bg-accent font-bold text-white hover:bg-accent-hover`} disabled={create.isPending || !text.trim()}>등록</button>
       </div>
     </form>
   );
@@ -63,8 +62,8 @@ function Item({ comment, mine, today }: { comment: Comment; mine: boolean; today
       <div className="flex min-h-8 items-center gap-2">
         <Avatar name={comment.author.name} mine={mine} />
         <b className="truncate font-semibold">{comment.author.name}</b>
-        <time className="shrink-0 text-quiet" dateTime={comment.createdAt}>{formatWhen(comment.createdAt, today)}</time>
-        {comment.editedAt && <span className="shrink-0 text-quiet">· 고침</span>}
+        <time className="shrink-0 text-muted" dateTime={comment.createdAt}>{formatWhen(comment.createdAt, today)}</time>
+        {comment.editedAt && <span className="shrink-0 text-muted">· 고침</span>}
         {mode === 'read' && (
           <span className="-mr-2 ml-auto flex shrink-0">
             {comment.canEdit && <button type="button" className={quiet} onClick={() => { setText(comment.body); setMode('edit'); }}>고치기</button>}
@@ -85,11 +84,11 @@ function Item({ comment, mine, today }: { comment: Comment; mine: boolean; today
           <div className="mt-2 flex items-center justify-end gap-1.5">
             <div className="mr-auto min-w-0"><ErrorText error={update.error} /></div>
             <button type="button" className={quiet} onClick={() => setMode('read')}>그만두기</button>
-            <button className={`${SMALL} bg-accent font-bold text-white hover:bg-done`} disabled={update.isPending || !text.trim()}>저장</button>
+            <button className={`${SMALL} bg-accent font-bold text-white hover:bg-accent-hover`} disabled={update.isPending || !text.trim()}>저장</button>
           </div>
         </form>
       ) : (
-        <p className="mt-1 text-base leading-6 whitespace-pre-wrap md:text-[15px]">{comment.body}</p>
+        <p className="mt-1 text-base leading-6 whitespace-pre-wrap md:text-[14px]">{comment.body}</p>
       )}
       {mode === 'remove' && (
         <div role="alertdialog" aria-label="댓글 지우기" className="mt-2 flex flex-wrap items-center justify-end gap-1.5 rounded-md bg-late-soft py-1.5 pr-1.5 pl-3">

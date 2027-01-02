@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import type { FormEvent } from 'react';
 import { AuthCard, ErrorText, Field } from '@/components/ui';
 import { api } from '@/lib/api';
+import { unsent } from '@/lib/unsent';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -14,6 +15,7 @@ export default function LoginPage() {
     mutationFn: (form: FormData) => api<Me>('/auth/login', 'POST', Object.fromEntries(form)),
     onSuccess: (me) => {
       client.clear();
+      unsent.clear();
       client.setQueryData(['me'], me);
       router.replace(me.mustChangePassword ? '/password' : '/');
     },

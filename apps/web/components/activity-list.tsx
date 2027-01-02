@@ -94,8 +94,8 @@ function Item({ activity, today, fresh }: { activity: Activity; today: string; f
   const object = one && OBJECT[one.field];
   const actor = activity.actor?.name;
   return (
-    <li className={`grid gap-x-2.5 py-[7px] leading-[22px] sm:grid-cols-[98px_22px_minmax(0,1fr)] ${fresh ? '-mx-2 rounded bg-now-soft px-2' : ''}`}>
-      <time className="text-quiet" dateTime={activity.createdAt}>{formatWhen(activity.createdAt, today)}</time>
+    <li className={`grid gap-x-2.5 py-[7px] leading-[22px] sm:grid-cols-[98px_22px_minmax(0,1fr)] ${fresh ? '-mx-2 rounded bg-soft px-2' : ''}`}>
+      <time className="text-muted" dateTime={activity.createdAt}>{formatWhen(activity.createdAt, today)}</time>
       <span className="hidden sm:block">{actor && <Avatar name={actor} />}</span>
       <div className="min-w-0">
         {activity.project && <p className="text-[13px] text-muted">{activity.project.name}</p>}

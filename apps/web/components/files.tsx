@@ -11,7 +11,7 @@ import { useToday } from '@/lib/use-today';
 import { Icon } from './marks';
 import { ErrorText, Loadable } from './ui';
 
-const SMALL = 'h-8 rounded-[5px] px-2.5 text-[13px] font-medium';
+const SMALL = 'h-8 rounded-[7px] px-2.5 text-[13px] font-medium';
 const QUIET = `${SMALL} text-muted hover:bg-mist hover:text-ink`;
 const MEGA = FILE_MAX_BYTES / 1024 / 1024;
 
@@ -28,10 +28,10 @@ function Item({ file, today, offline }: { file: TaskFile; today: string; offline
         {offline
           ? <span className="min-w-0 truncate font-semibold">{file.name}</span>
           : <a href={`/api/files/${file.id}`} download={file.name} className="min-w-0 truncate font-semibold underline decoration-line underline-offset-4 hover:decoration-ink">{file.name}</a>}
-        <span className="shrink-0 text-quiet">{fileSize(file.size)}</span>
+        <span className="shrink-0 text-muted">{fileSize(file.size)}</span>
         {!asking && file.canDelete && <button type="button" className={`${QUIET} -mr-2 ml-auto shrink-0`} aria-label={`${file.name} 지우기`} onClick={() => setAsking(true)}>지우기</button>}
       </div>
-      <p className="text-[13px] text-quiet">{file.uploader.name} · <time dateTime={file.createdAt}>{formatWhen(file.createdAt, today)}</time></p>
+      <p className="text-[13px] text-muted">{file.uploader.name} · <time dateTime={file.createdAt}>{formatWhen(file.createdAt, today)}</time></p>
       {asking && (
         <div role="alertdialog" aria-label="파일 지우기" className="mt-2 flex flex-wrap items-center justify-end gap-1.5 rounded-md bg-late-soft py-1.5 pr-1.5 pl-3">
           <p className="mr-auto font-medium">이 파일을 지울까요? 되돌릴 수 없습니다.</p>
@@ -95,10 +95,10 @@ export function Files({ task }: { task: Task }) {
           <button type="button" className={`${SMALL} -ml-2.5 flex items-center gap-1.5 text-muted hover:bg-mist hover:text-ink`} disabled={add.isPending || count >= FILES_PER_TASK} onClick={() => input.current?.click()}>
             <Icon name="plus" className="size-3.5" />파일 추가
           </button>
-          <span className="text-[13px] text-quiet" aria-live="polite">{doing ? `‘${doing}’ 올리는 중…` : `하나에 ${MEGA}MB까지`}</span>
+          <span className="text-[13px] text-muted" aria-live="polite">{doing ? `‘${doing}’ 올리는 중…` : `하나에 ${MEGA}MB까지`}</span>
         </div>
       )}
-      {problem ? <p role="alert" className="text-sm text-late">{problem}</p> : <ErrorText error={add.error} />}
+      {problem ? <p role="alert" className="text-sm font-medium text-late">{problem}</p> : <ErrorText error={add.error} />}
     </>
   );
 }

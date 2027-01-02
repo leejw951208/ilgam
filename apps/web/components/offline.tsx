@@ -48,7 +48,7 @@ export function OfflineSupport() {
 export function OfflineNotice() {
   if (!useOffline()) return null;
   return (
-    <p role="status" className="rounded-md bg-now-soft px-3.5 py-2.5 font-medium">
+    <p role="status" className="rounded-md bg-soft px-3.5 py-2.5 font-medium">
       오프라인입니다. 마지막으로 본 내용을 보여 줍니다. 등록과 수정은 연결된 뒤에 할 수 있습니다.
     </p>
   );

@@ -1,45 +1,66 @@
 'use client';
 
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { addDays, addMonths, weekdayOf, weeksOf } from '@/lib/calendar';
-import { formatDate } from '@/lib/dates';
+import { formatDate, quickDues } from '@/lib/dates';
 import { hasHolidays, holidayName } from '@/lib/holidays';
 import { useHolidays } from '@/lib/queries';
 import { useToday } from '@/lib/use-today';
 import { Icon } from './marks';
 
-interface Props {
+interface PickProps {
   value: string;
   onChange: (value: string) => void;
-  empty: string;
   label?: string;
-  late?: boolean;
-  icon?: boolean;
-  /** 지우기 버튼에 더할 모양 */
-  clearClass?: string;
+  /** 누르면 달력이 열리는 버튼의 내용 */
+  button: ReactNode;
+  buttonClass: string;
+  /** 저장하는 동안 열지 못하게 한다. 초점을 잃지 않게 버튼 자체를 잠그지는 않는다. */
+  disabled?: boolean;
+  /** 오늘, 내일처럼 자주 고르는 날을 달력 위에 보인다. */
+  quick?: boolean;
+  /** 달력에서 날짜를 지울 수 있게 한다. */
+  removable?: boolean;
 }
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 const EDGE = 8;
 
-/** 누르면 달력이 열리는 날짜 칸. 고른 날이 공휴일이면 이름을 함께 보인다. */
-export function DateField({ value, onChange, empty, label = '마감일', late, icon = true, clearClass = '' }: Props) {
+/** 누르면 달력이 열리는 버튼 */
+export function DatePick({ value, onChange, label = '마감일', button, buttonClass, disabled, quick, removable }: PickProps) {
   const [open, setOpen] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const { data: added } = useHolidays();
-  const holiday = value && holidayName(value, added);
+  return (
+    <>
+      <button
+        ref={trigger} type="button" aria-haspopup="dialog" aria-expanded={open} aria-label={value ? `${label}: ${formatDate(value)}` : label}
+        className={buttonClass} aria-disabled={disabled || undefined} onClick={() => { if (!disabled) setOpen(true); }}
+      >
+        {button}
+      </button>
+      {open && <Calendar value={value} label={label} anchor={trigger} added={added} quick={quick} removable={removable} onPick={onChange} onClose={() => { setOpen(false); trigger.current?.focus({ preventScroll: true }); }} />}
+    </>
+  );
+}
+
+/** 고른 날이 공휴일이면 그 이름 */
+export function useHolidayName(date: string | null): string | undefined {
+  const { data: added } = useHolidays();
+  return (date && holidayName(date, added)) || undefined;
+}
+
+/** 날짜 칸. 고른 날이 공휴일이면 이름을 함께 보인다. */
+export function DateField({ value, onChange, empty, label = '마감일', quick }: { value: string; onChange: (value: string) => void; empty: string; label?: string; quick?: boolean }) {
+  const holiday = useHolidayName(value);
   return (
     <span className="inline-flex max-w-full flex-wrap items-center">
-      <button
-        ref={button} type="button" aria-haspopup="dialog" aria-expanded={open} aria-label={`${label}: ${value ? formatDate(value) : '없음'}`}
-        className="inline-flex h-9 items-center gap-1.5 rounded-[5px] px-2 text-base hover:bg-mist hover:text-ink md:h-8 md:text-sm" onClick={() => setOpen(true)}
-      >
-        {icon && <Icon name="calendar" className="size-[15px]" />}
-        <span className={`whitespace-nowrap ${late ? 'font-bold text-late' : value ? 'font-semibold text-ink' : 'font-normal text-muted'}`}>{value ? formatDate(value) : empty}</span>
-      </button>
-      {value && <button type="button" aria-label={`${label} 지우기`} className={`grid size-8 place-items-center rounded-[5px] text-muted hover:bg-mist hover:text-ink md:size-6 ${clearClass}`} onClick={() => onChange('')}><Icon name="close" className="size-3" /></button>}
-      <span role="status" className="px-2 py-1 text-[13px] leading-4 font-medium text-muted empty:hidden">{holiday && `공휴일: ${holiday}`}</span>
-      {open && <Calendar value={value} label={label} anchor={button} added={added} onPick={onChange} onClose={() => { setOpen(false); button.current?.focus(); }} />}
+      <DatePick
+        value={value} onChange={onChange} label={label} quick={quick} buttonClass={`chip ${value ? 'border-accent bg-soft hover:bg-soft-strong' : ''}`}
+        button={<><Icon name="calendar" className="size-[15px]" />{value ? formatDate(value) : empty}</>}
+      />
+      {value && <button type="button" aria-label={`${label} 지우기`} className="grid size-9 place-items-center rounded-[7px] text-muted hover:bg-rail hover:text-ink md:size-7" onClick={() => onChange('')}><Icon name="close" className="size-3.5" /></button>}
+      <span role="status" className="px-1.5 py-1 text-[13px] leading-4 font-medium text-muted empty:hidden">{holiday && `공휴일: ${holiday}`}</span>
     </span>
   );
 }
@@ -49,11 +70,13 @@ interface CalendarProps {
   label: string;
   anchor: React.RefObject<HTMLButtonElement | null>;
   added?: { date: string; name: string }[];
+  quick?: boolean;
+  removable?: boolean;
   onPick: (date: string) => void;
   onClose: () => void;
 }
 
-function Calendar({ value, label, anchor, added, onPick, onClose }: CalendarProps) {
+function Calendar({ value, label, anchor, added, quick, removable, onPick, onClose }: CalendarProps) {
   const today = useToday();
   const box = useRef<HTMLDialogElement>(null);
   // 화살표로 옮겨 다니는 날. 이 날이 든 달을 보인다.
@@ -106,17 +129,24 @@ function Calendar({ value, label, anchor, added, onPick, onClose }: CalendarProp
     moved.current = true;
     setDay(next());
   };
-  const turn = 'grid size-9 place-items-center rounded-[5px] text-muted hover:bg-mist hover:text-ink md:size-8';
+  const pick = (date: string) => { onPick(date); box.current?.close(); };
+  const turn = 'grid size-9 place-items-center rounded-[7px] text-muted hover:bg-rail hover:text-ink md:size-8';
   const [year, monthNumber] = month.split('-').map(Number);
   return (
     <dialog
       ref={box} aria-label={`${label} 고르기`} onClose={onClose} onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}
-      className="fixed m-0 max-h-[calc(100dvh-16px)] w-[316px] max-w-[calc(100vw-16px)] overflow-y-auto rounded-[7px] border border-edge bg-surface text-base text-ink shadow-lg backdrop:bg-transparent md:w-[284px] md:text-sm"
+      className="fixed m-0 max-h-[calc(100dvh-16px)] w-[316px] max-w-[calc(100vw-16px)] overflow-y-auto rounded-[9px] border border-line-strong bg-surface text-base font-normal tracking-[-0.01em] text-ink shadow-[0_12px_36px_rgb(23_32_48/0.2)] backdrop:bg-transparent md:w-[284px] md:text-sm"
     >
       <div className="p-2.5">
+        {(quick || removable) && (
+          <div className="mb-2 flex flex-wrap gap-1 border-b border-line pb-2.5">
+            {quick && quickDues(today).map(({ label: name, date }) => <button key={date} type="button" aria-pressed={date === value} className="chip" onClick={() => pick(date)}>{name}</button>)}
+            {removable && <button type="button" className="chip chip-plain" onClick={() => pick('')}>없음</button>}
+          </div>
+        )}
         <div className="mb-1 flex items-center">
           <button type="button" aria-label="이전 달" className={turn} onClick={() => setDay(addMonths(day, -1))}><Icon name="right" className="size-4 rotate-180" /></button>
-          <p aria-live="polite" className="flex-1 text-center font-bold">{year}년 {monthNumber}월</p>
+          <p aria-live="polite" className="flex-1 text-center font-semibold">{year}년 {monthNumber}월</p>
           <button type="button" aria-label="다음 달" className={turn} onClick={() => setDay(addMonths(day, 1))}><Icon name="right" /></button>
         </div>
         <table role="grid" aria-label={`${year}년 ${monthNumber}월`} className="w-full table-fixed border-collapse" onKeyDown={onKeyDown}>
@@ -132,11 +162,11 @@ function Calendar({ value, label, anchor, added, onPick, onClose }: CalendarProp
                     <td key={column} aria-selected={chosen} className="p-px">
                       <button
                         type="button" data-day tabIndex={date === day ? 0 : -1} aria-current={date === today ? 'date' : undefined}
-                        aria-label={`${formatDate(date)}${holiday ? `, ${holiday.name}` : ''}`} onClick={() => { onPick(date); box.current?.close(); }}
-                        className={`relative grid h-10 w-full place-items-center rounded-[5px] md:h-[34px] ${chosen ? 'bg-done font-bold text-white' : `hover:bg-now-soft ${holiday ? 'font-bold' : ''}`} ${date === today && !chosen ? 'border border-edge' : ''}`}
+                        aria-label={`${formatDate(date)}${holiday ? `, ${holiday.name}` : ''}`} onClick={() => pick(date)}
+                        className={`relative grid h-10 w-full place-items-center rounded-[7px] md:h-[34px] ${chosen ? 'bg-accent font-semibold text-white' : `hover:bg-rail ${holiday ? 'font-bold' : ''}`} ${date === today && !chosen ? 'border border-edge' : ''}`}
                       >
                         {Number(date.slice(8))}
-                        {holiday && <i aria-hidden className={`absolute bottom-[3px] size-1 rounded-full ${chosen ? 'bg-now' : 'bg-ink'}`} />}
+                        {holiday && <i aria-hidden className={`absolute bottom-[3px] size-1 rounded-full ${chosen ? 'bg-white' : 'bg-ink'}`} />}
                       </button>
                     </td>
                   );

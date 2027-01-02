@@ -73,7 +73,7 @@ function InfoForm({ project }: { project: ProjectDetail }) {
       </div>
       {me?.isAdmin && (
         <label className="flex min-h-11 items-center gap-2">
-          <input type="checkbox" className="size-5 accent-done" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} />
+          <input type="checkbox" className="size-5 accent-accent" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} />
           전체 공개 (속하지 않은 멤버도 볼 수 있음)
         </label>
       )}
