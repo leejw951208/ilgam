@@ -2,7 +2,7 @@ import type { ProjectDetail, Task } from '@ilgam/contract';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { tasks } from '../src/db/schema.js';
-import { adminClient, Client, startApp, type TestApp, tokenOf, key } from './helpers.js';
+import { adminClient, Client, join, startApp, type TestApp, tokenOf, key } from './helpers.js';
 
 let t: TestApp;
 let admin: Client;
@@ -107,11 +107,11 @@ describe('현황판 카드 순서', () => {
     const invite = await admin.post('/invites', { projectIds: [f.id] }).expect(201);
     const hana = new Client(t.app);
     const hanaId = (await hana.post(`/links/${tokenOf(invite.body.url)}`, { loginId: 'hana', name: '김하나', password: 'member-password' }).expect(201)).body.id as string;
-    const me = (await admin.get('/me').expect(200)).body.id as string;
+    const { client: duri, id: me } = await join(t.app, admin, 'duri', [f.id]);
     const [todo, doing] = [f.statuses[0]!.id, f.statuses.find((s) => s.kind === 'in_progress')!.id];
     const [feature, bug] = [f.types.find((x) => x.kind === 'feature')!.id, f.types.find((x) => x.kind === 'bug')!.id];
     const bundle = (await admin.post(`/projects/${f.id}/bundles`, { name: '묶음' }).expect(201)).body.id as string;
-    const make = async (title: string, body: object) => (await admin.post('/tasks', { title, projectId: f.id, ...body }).expect(201)).body as Task;
+    const make = async (title: string, body: object) => (await duri.post('/tasks', { title, projectId: f.id, ...body }).expect(201)).body as Task;
     await make('내 기능', { typeId: feature, bundleId: bundle });
     await patch((await make('내 버그', { typeId: bug })).id, { statusId: doing });
     await make('하나 버그', { typeId: bug, assigneeId: hanaId, bundleId: bundle });
@@ -217,8 +217,9 @@ describe('현황판 카드 순서', () => {
     const f = (await admin.post('/projects', { key: key(), name: '수 맞추기' }).expect(201)).body as ProjectDetail;
     const bug = f.types.find((x) => x.kind === 'bug')!.id;
     const bundle = (await admin.post(`/projects/${f.id}/bundles`, { name: '묶음' }).expect(201)).body.id as string;
+    const { client: seo } = await join(t.app, admin, 'seo', [f.id]);
     for (let i = 0; i < 12; i++) {
-      const made = await admin.post('/tasks', { title: `업무 ${i}`, projectId: f.id, ...(i % 2 ? { typeId: bug } : {}), ...(i % 3 ? { bundleId: bundle } : {}), ...(i % 4 ? {} : { assigneeId: null }) }).expect(201);
+      const made = await seo.post('/tasks', { title: `업무 ${i}`, projectId: f.id, ...(i % 2 ? { typeId: bug } : {}), ...(i % 3 ? { bundleId: bundle } : {}), ...(i % 4 ? {} : { assigneeId: null }) }).expect(201);
       if (i % 5 === 0) await patch(made.body.id, { statusId: f.statuses.at(-1)!.id });
     }
     for (const query of ['', `typeIds=${bug}`, `bundleId=${bundle}`, 'bundleId=none&assigneeId=none', `typeIds=${bug}&bundleId=${bundle}&assigneeId=none`]) {

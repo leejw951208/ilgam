@@ -78,7 +78,7 @@ const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: fals
 const server = new McpServer({ name: 'ilgam', version: '0.4.0' });
 
 server.registerTool('whoami', {
-  title: '내 계정', description: '이 토큰의 주인이 누구인지 본다. 담당자를 "나"로 정하려면 여기서 받은 id를 쓴다.', inputSchema: z.object({}), annotations: READ,
+  title: '내 계정', description: '이 토큰의 주인이 누구인지 본다. 담당자를 "나"로 정하려면 여기서 받은 id를 쓴다. 관리자는 담당자가 될 수 없다.', inputSchema: z.object({}), annotations: READ,
 }, () => reply(async () => {
   const me = await api<Me>('/me');
   return { id: me.id, loginId: me.loginId, name: me.name, isAdmin: me.isAdmin };
@@ -145,14 +145,14 @@ server.registerTool('get_task', {
 }));
 
 server.registerTool('create_task', {
-  title: '업무 등록', description: '업무를 등록한다. 제목만 줘도 되고, 그러면 마지막에 쓴 프로젝트에 "할 일" 상태로, 나를 담당자로 등록된다.',
+  title: '업무 등록', description: '업무를 등록한다. 제목만 줘도 되고, 그러면 마지막에 쓴 프로젝트에 "할 일" 상태로, 나를 담당자로 등록된다. 관리자의 토큰이면 담당자 없이 등록된다.',
   inputSchema: z.object({
     title: z.string().min(1).max(200).describe('제목'),
     description: z.string().max(20000).optional().describe('설명. 마크다운으로 쓴다'),
     projectId: id('등록할 프로젝트. 비우면 마지막에 쓴 프로젝트').optional(),
     typeId: id('유형. 비우면 기타').optional(),
     bundleId: id('묶음').optional(),
-    assigneeId: id('담당자. 그 프로젝트의 멤버여야 한다').nullable().optional().describe('담당자의 id. null이면 담당자 없이 등록, 비우면 나'),
+    assigneeId: id('담당자. 그 프로젝트의 멤버여야 한다').nullable().optional().describe('담당자의 id. null이면 담당자 없이 등록, 비우면 나(관리자면 담당자 없음)'),
     dueDate: z.iso.date().optional().describe('마감일(YYYY-MM-DD)'),
   }),
   annotations: WRITE,

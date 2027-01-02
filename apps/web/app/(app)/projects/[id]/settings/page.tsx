@@ -223,7 +223,8 @@ function Members({ project }: { project: ProjectDetail }) {
   const path = (userId: string) => `/projects/${project.id}/members/${userId}`;
   const put = useSave(({ userId, role }: { userId: string; role: Role }) => api<ProjectMember>(path(userId), 'PUT', { role }), 'projects', 'tasks');
   const remove = useSave((userId: string) => api<void>(path(userId), 'DELETE'), 'projects', 'tasks');
-  const candidates = users?.filter((u) => !project.members.some((m) => m.id === u.id)) ?? [];
+  // 관리자는 멤버가 되지 않는다.
+  const candidates = users?.filter((u) => !u.isAdmin && !project.members.some((m) => m.id === u.id)) ?? [];
   const add = (e: FormEvent) => {
     e.preventDefault();
     if (adding) put.mutate({ userId: adding, role: 'member' }, { onSuccess: () => setAdding('') });
@@ -232,6 +233,7 @@ function Members({ project }: { project: ProjectDetail }) {
     <section>
       <h2 className="heading mb-1.5">멤버 {project.members.length}명</h2>
       <ul className="panel divide-y divide-line">
+        {!project.members.length && <li className="px-3 py-2 text-muted">아직 멤버가 없습니다.{project.canManage && (users && !candidates.length ? ' 가입한 멤버가 없으니 설정에서 먼저 초대하세요.' : ' 멤버를 넣으면 담당자로 정할 수 있습니다.')}</li>}
         {project.members.map((m) => {
           const removable = project.canManage && (m.role === 'member' || me?.isAdmin);
           return (

@@ -37,11 +37,7 @@ export function MemberProjects({ user }: { user: User }) {
   const query = useUserProjects(user.id);
   return (
     <div className="mt-2 rounded-md bg-mist px-3 py-2">
-      <p className="text-sm text-muted">
-        {user.isAdmin
-          ? '관리자는 속하지 않은 프로젝트도 모두 보고 고칠 수 있습니다. 속해 있으면 그 프로젝트에서 담당자로 고를 수 있습니다.'
-          : '속한 프로젝트만 보고 업무를 등록합니다. 프로젝트 관리자는 그 프로젝트의 상태, 유형, 멤버, 휴지통도 관리합니다.'}
-      </p>
+      <p className="text-sm text-muted">속한 프로젝트만 보고 업무를 등록합니다. 프로젝트 관리자는 그 프로젝트의 상태, 유형, 멤버, 휴지통도 관리합니다.</p>
       <Loadable query={query}>
         {query.data?.length
           ? <ul className="mt-1 divide-y divide-line">{query.data.map((project) => <Row key={project.id} user={user} project={project} />)}</ul>

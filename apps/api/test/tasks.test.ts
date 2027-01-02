@@ -42,9 +42,7 @@ describe('등록', () => {
   it('담당자를 비울 수 있다', async () => {
     expect((await create({ title: '주인 없음', assigneeId: null })).assignee).toBeNull();
   });
-  it('멤버가 아닌 관리자가 등록하면 담당자를 비워 둔다', async () => {
-    const me = (await admin.get('/me')).body.id;
-    await admin.delete(`/projects/${b.id}/members/${me}`).expect(204);
+  it('관리자가 등록하면 담당자를 비워 둔다', async () => {
     expect((await create({ title: '관리자 등록', projectId: b.id }, admin)).assignee).toBeNull();
   });
   it('등록할 프로젝트가 없으면 알려 준다', async () => {

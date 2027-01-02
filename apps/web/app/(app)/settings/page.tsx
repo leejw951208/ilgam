@@ -144,7 +144,8 @@ function Users({ me }: { me: Me }) {
             <li key={u.id} className="px-3 py-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="min-w-0 flex-1">{u.name} <span className="text-sm text-muted">{u.loginId}{u.isAdmin ? ', 관리자' : ''}</span></span>
-                <button type="button" className="btn-text" aria-expanded={open === u.id} aria-label={`${u.name} 프로젝트와 역할`} onClick={() => setOpen(open === u.id ? undefined : u.id)}>프로젝트·역할</button>
+                {/* 관리자는 모든 프로젝트를 관리하고 멤버가 되지 않으므로 정할 것이 없다. */}
+                {!u.isAdmin && <button type="button" className="btn-text" aria-expanded={open === u.id} aria-label={`${u.name} 프로젝트와 역할`} onClick={() => setOpen(open === u.id ? undefined : u.id)}>프로젝트·역할</button>}
                 {u.id !== me.id && (
                   <>
                     <button type="button" className="btn-text" aria-label={`${u.name} 비밀번호 재설정 링크`} disabled={reset.isPending} onClick={() => reset.mutate(u.id)}>재설정 링크</button>

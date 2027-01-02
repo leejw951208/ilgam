@@ -74,11 +74,21 @@ describe('권한표', () => {
 });
 
 describe('프로젝트', () => {
-  it('기본 상태와 유형을 순서대로 갖고, 만든 관리자가 프로젝트 관리자다', async () => {
-    const p = (await admin.get(`/projects/${priv}`).expect(200)).body;
+  it('기본 상태와 유형을 순서대로 갖고, 만든 관리자는 멤버로 들어가지 않는다', async () => {
+    const p = (await admin.post('/projects', { key: key(), name: '막 만든 곳' }).expect(201)).body;
     expect(p.statuses.map((s: { name: string }) => s.name)).toEqual(['할 일', '진행 중', '완료']);
     expect(p.types.map((s: { name: string }) => s.name)).toEqual(['기능', '버그', '문서', '기타']);
-    expect(p.members[0]).toMatchObject({ loginId: 'admin', role: 'manager' });
+    expect(p).toMatchObject({ members: [], canEdit: true, canManage: true });
+  });
+  it('관리자는 프로젝트 멤버나 담당자가 될 수 없다', async () => {
+    const me = (await admin.get('/me').expect(200)).body.id;
+    await admin.put(`/projects/${priv}/members/${me}`, { role: 'manager' }).expect(403);
+    await manager.client.put(`/projects/${priv}/members/${me}`, { role: 'member' }).expect(403);
+    expect((await admin.get(`/projects/${priv}`).expect(200)).body.members.map((m: { id: string }) => m.id)).not.toContain(me);
+    expect((await admin.post('/tasks', { title: 'x', projectId: priv, assigneeId: me }).expect(400)).body.fields).toHaveProperty('assigneeId');
+    const task = (await admin.post('/tasks', { title: 'x', projectId: priv }).expect(201)).body;
+    expect(task.assignee).toBeNull();
+    expect((await manager.client.patch(`/tasks/${task.id}`, { assigneeId: me }).expect(400)).body.fields).toHaveProperty('assigneeId');
   });
   it('목록에는 볼 수 있는 것만 나온다', async () => {
     const names = (await outsider.client.get('/projects').expect(200)).body.items.map((p: { name: string }) => p.name);
