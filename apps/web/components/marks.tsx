@@ -49,8 +49,8 @@ export const Logo = () => (
 );
 
 /** 완료한 만큼 차는 가는 막대 */
-export const Progress = ({ done, total }: { done: number; total: number }) => (
-  <span aria-hidden className="h-1 w-[34px] shrink-0 overflow-hidden rounded-full bg-track"><i className="block h-full rounded-full bg-accent" style={{ width: `${total ? (done / total) * 100 : 0}%` }} /></span>
+export const Progress = ({ done, total, className }: { done: number; total: number; className: string }) => (
+  <span aria-hidden className={`h-1 shrink-0 overflow-hidden rounded-full bg-track ${className}`}><i className="block h-full rounded-full bg-accent" style={{ width: `${total ? (done / total) * 100 : 0}%` }} /></span>
 );
 
 /** 유형 이름의 첫 글자를 넣은 네모 */
