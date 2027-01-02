@@ -1,8 +1,8 @@
 import {
-  type Bundle, bundleBody, type BundleBody, type BundleList, type Change, type StatusCounts, updateBundleBody, type UpdateBundleBody,
+  type Bundle, bundleBody, type BundleBody, type BundleList, type Change, type ProjectBundles, type StatusCounts, updateBundleBody, type UpdateBundleBody,
 } from '@ilgam/contract';
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post } from '@nestjs/common';
-import { and, asc, count, eq, isNull } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull } from 'drizzle-orm';
 import { TokenAllowed, User } from '../accounts/auth.guard.js';
 import type { CurrentUser } from '../accounts/sessions.js';
 import { record, recordMany } from '../common/activity.js';
@@ -12,25 +12,48 @@ import { DB, type Db, type Executor, isUniqueViolation } from '../db/db.js';
 import { bundles, projectStatuses, tasks } from '../db/schema.js';
 import { lockProject, projectAccess } from './access.js';
 
-const KINDS = ['todo', 'in_progress', 'custom', 'done'] as const;
 const empty = (): StatusCounts => ({ todo: 0, in_progress: 0, custom: 0, done: 0 });
 const toBundle = (row: typeof bundles.$inferSelect, counts: StatusCounts = empty()): Bundle => ({
   id: row.id, name: row.name, description: row.description, counts,
 });
 const sameName = () => invalid({ name: '같은 이름의 묶음이 있습니다.' });
 
-/** 묶음별(null은 묶음 없음) 상태 종류별 업무 수. 휴지통의 업무는 세지 않는다. */
-async function countByBundle(db: Executor, projectId: string, bundleId?: string): Promise<Map<string | null, StatusCounts>> {
-  const rows = await db
-    .select({ bundleId: tasks.bundleId, kind: projectStatuses.kind, n: count() })
-    .from(tasks).innerJoin(projectStatuses, eq(projectStatuses.id, tasks.statusId))
-    .where(and(eq(tasks.projectId, projectId), isNull(tasks.deletedAt), bundleId ? eq(tasks.bundleId, bundleId) : undefined))
-    .groupBy(tasks.bundleId, projectStatuses.kind);
-  const counts = new Map<string | null, StatusCounts>();
-  for (const { bundleId: key, kind, n } of rows) {
-    if (!counts.has(key)) counts.set(key, empty());
-    counts.get(key)![kind] += n;
+/** 프로젝트마다 묶음과 상태 종류별 업무 수. 받은 프로젝트의 순서대로 준다. 휴지통의 업무는 세지 않는다. */
+export async function listBundles(db: Executor, projectIds: string[]): Promise<ProjectBundles[]> {
+  if (!projectIds.length) return [];
+  const [rows, counts] = await Promise.all([
+    db.select().from(bundles).where(inArray(bundles.projectId, projectIds)).orderBy(asc(bundles.createdAt), asc(bundles.id)),
+    db
+      .select({ projectId: tasks.projectId, bundleId: tasks.bundleId, kind: projectStatuses.kind, n: count() })
+      .from(tasks).innerJoin(projectStatuses, eq(projectStatuses.id, tasks.statusId))
+      .where(and(inArray(tasks.projectId, projectIds), isNull(tasks.deletedAt)))
+      .groupBy(tasks.projectId, tasks.bundleId, projectStatuses.kind),
+  ]);
+  const lists = new Map(projectIds.map((projectId): [string, ProjectBundles] => [projectId, { projectId, items: [], all: empty(), none: empty() }]));
+  const byId = new Map<string, StatusCounts>();
+  for (const row of rows) {
+    const bundle = toBundle(row);
+    byId.set(row.id, bundle.counts);
+    lists.get(row.projectId)!.items.push(bundle);
   }
+  for (const { projectId, bundleId, kind, n } of counts) {
+    const list = lists.get(projectId)!;
+    list.all[kind] += n;
+    // 두 조회 사이에 새로 생긴 묶음은 아직 목록에 없다. 다음에 읽을 때 보인다.
+    const target = bundleId === null ? list.none : byId.get(bundleId);
+    if (target) target[kind] += n;
+  }
+  return [...lists.values()];
+}
+
+/** 묶음 하나의 상태 종류별 업무 수 */
+async function countIn(db: Executor, bundleId: string): Promise<StatusCounts> {
+  const rows = await db
+    .select({ kind: projectStatuses.kind, n: count() })
+    .from(tasks).innerJoin(projectStatuses, eq(projectStatuses.id, tasks.statusId))
+    .where(and(eq(tasks.bundleId, bundleId), isNull(tasks.deletedAt))).groupBy(projectStatuses.kind);
+  const counts = empty();
+  for (const { kind, n } of rows) counts[kind] += n;
   return counts;
 }
 
@@ -43,13 +66,8 @@ export class BundlesController {
   @Get()
   async list(@User() user: CurrentUser, @Param('projectId', IdPipe) projectId: string): Promise<BundleList> {
     await projectAccess(this.db, user, projectId);
-    const [rows, counts] = await Promise.all([
-      this.db.select().from(bundles).where(eq(bundles.projectId, projectId)).orderBy(asc(bundles.createdAt), asc(bundles.id)),
-      countByBundle(this.db, projectId),
-    ]);
-    const all = empty();
-    for (const each of counts.values()) for (const kind of KINDS) all[kind] += each[kind];
-    return { items: rows.map((row) => toBundle(row, counts.get(row.id))), all, none: counts.get(null) ?? empty() };
+    const [{ items, all, none } = { items: [], all: empty(), none: empty() }] = await listBundles(this.db, [projectId]);
+    return { items, all, none };
   }
 
   /** 지우지 않고 더하기만 하는 일이라 개인 토큰으로도 만들 수 있다. 고치기와 삭제는 화면에서만 한다. */
@@ -94,7 +112,7 @@ export class BundlesController {
           row = updated!;
           await record(tx, { action: 'bundle.updated', actorId: user.id, projectId, changes });
         }
-        return toBundle(row, (await countByBundle(tx, projectId, id)).get(id));
+        return toBundle(row, await countIn(tx, id));
       });
     } catch (error) {
       throw isUniqueViolation(error) ? sameName() : error;

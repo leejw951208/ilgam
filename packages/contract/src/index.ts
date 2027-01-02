@@ -105,9 +105,37 @@ export const updateTaskBody = z.object({
   assigneeId: uuid.nullable().optional(),
   dueDate: date.nullable().optional(),
 }).refine((body) => body.beforeId === undefined || body.afterId === undefined, { path: ['afterId'], message: '앞과 뒤를 함께 정할 수 없습니다.' });
+/** 마감으로 거르는 범위(한국 시간). late는 지난 마감, today는 오늘, week는 내일부터 이번 주 일요일까지 */
+export const DUE_RANGES = ['late', 'today', 'week'] as const;
+export type DueRange = (typeof DUE_RANGES)[number];
+/** 그날이 든 주의 일요일. 한 주는 월요일부터 일요일까지로 본다. */
+export function weekEnd(today: string): string {
+  const at = new Date(today);
+  at.setUTCDate(at.getUTCDate() + ((7 - at.getUTCDay()) % 7));
+  return at.toISOString().slice(0, 10);
+}
+
+/** 한 번에 바꿀 수 있는 업무 수 */
+export const TASKS_PER_CHANGE = 100;
+/** 여러 업무를 한 번에 바꾼다. 되돌릴 때 업무마다 이전 값이 달라 값을 업무마다 적는다. */
+export const updateTasksBody = z.object({
+  tasks: z.array(z.object({
+    id: uuid,
+    statusId: uuid.optional(),
+    bundleId: uuid.nullable().optional(),
+    assigneeId: uuid.nullable().optional(),
+    dueDate: date.nullable().optional(),
+    /** 되돌릴 때 놓을 예전 자리(Task.order). 상태와 함께 줄 때만 쓴다. 비우면 옮겨 간 칸의 맨 위에 놓는다. */
+    order: z.number().optional(),
+  })).min(1, '바꿀 업무를 고르세요.').max(TASKS_PER_CHANGE, `한 번에 ${TASKS_PER_CHANGE}개까지 바꿀 수 있습니다.`)
+    .refine((list) => new Set(list.map(({ id }) => id)).size === list.length, '같은 업무가 두 번 들어 있습니다.'),
+  /** 방금 바꾼 것을 되돌리는 요청. 배정이나 완료를 다시 알리지 않는다. */
+  undo: z.boolean().default(false),
+});
 export const taskQuery = z.object({
   projectId: uuid.optional(),
   assignee: z.literal('me').optional(),
+  due: z.enum(DUE_RANGES).optional(),
   ...boardFilter,
   /** 현황판의 한 칸(상태). 그 칸의 업무를 놓인 순서대로, 완료 칸은 최근에 끝낸 순으로 준다. projectId가 있어야 한다. */
   column: uuid.optional(),
@@ -162,6 +190,7 @@ export type OptionBody = z.input<typeof optionBody>;
 export type SlackBody = z.input<typeof slackBody>;
 export type CreateTaskBody = z.input<typeof createTaskBody>;
 export type UpdateTaskBody = z.input<typeof updateTaskBody>;
+export type UpdateTasksBody = z.input<typeof updateTasksBody>;
 export type CommentBody = z.input<typeof commentBody>;
 export type PushSubscriptionBody = z.input<typeof pushSubscriptionBody>;
 
@@ -210,13 +239,18 @@ export type StatusCounts = Record<StatusKind, number>;
 export interface Bundle { id: string; name: string; description: string; counts: StatusCounts }
 /** all은 프로젝트 전체, none은 묶음에 넣지 않은 업무 */
 export interface BundleList { items: Bundle[]; all: StatusCounts; none: StatusCounts }
+/** 볼 수 있는 모든 프로젝트의 묶음을 한꺼번에 읽을 때의 프로젝트 하나 */
+export interface ProjectBundles extends BundleList { projectId: string }
+/** 내가 맡은 남은 업무의 수. all은 마감일이 없거나 먼 업무까지 모두 센 수다. */
+export type MyCounts = Record<'all' | DueRange, number>;
 /**
- * 현황판의 개수. 거른 조건을 반영한다. 다만 사람별 수는 담당자 조건을, 유형별 수(count)는 유형 조건을 빼고 센다(고르기 전에 몇 건인지 보이려고).
+ * 현황판의 개수. 거른 조건을 반영한다. 다만 사람별 수는 담당자 조건을, 묶음별 수는 묶음 조건을, 유형별 수(count)는 유형 조건을 빼고 센다(고르기 전에 몇 건인지 보이려고).
  * total은 아무것도 거르지 않은 유형별 수로, 많이 쓰는 순서를 정하는 데 쓴다. 휴지통의 업무는 세지 않는다.
  */
 export interface BoardSummary {
   columns: { statusId: string; count: number }[];
   people: { assigneeId: string | null; statusId: string; count: number }[];
+  bundles: { bundleId: string | null; statusId: string; count: number }[];
   types: { typeId: string; count: number; total: number }[];
 }
 export interface Task {

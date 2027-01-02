@@ -1,5 +1,5 @@
 import {
-  type Activity, type ArchivedProject, type BoardSummary, boardQuery, type Change, createProjectBody, type CreateProjectBody, cursorQuery, memberBody, type Page, type ProjectDetail,
+  type Activity, type ArchivedProject, type BoardSummary, boardQuery, type Change, createProjectBody, type CreateProjectBody, cursorQuery, memberBody, type Page, type ProjectBundles, type ProjectDetail,
   type ProjectMember, type ProjectSummary, type Role, updateProjectBody, type UpdateProjectBody,
 } from '@ilgam/contract';
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Query } from '@nestjs/common';
@@ -13,6 +13,7 @@ import { IdPipe, ZodPipe } from '../common/pipes.js';
 import { DB, type Db, type Executor, isUniqueViolation, type Tx } from '../db/db.js';
 import { accountLinks, activityLogs, bundles, projectMembers, projects, projectSlack, projectStatuses, projectTypes, tasks, users } from '../db/schema.js';
 import { canEdit, canManage, lockProject, projectAccess } from './access.js';
+import { listBundles } from './bundles.controller.js';
 import { boardSummary } from '../tasks/task-query.js';
 import { insertProject } from './insert-project.js';
 
@@ -38,13 +39,25 @@ export class ProjectsController {
   @TokenAllowed()
   @Get()
   async list(@User() user: CurrentUser): Promise<Page<ProjectSummary>> {
-    const rows = await this.db
+    const rows = await this.visible(user);
+    return { items: rows.map((r) => summary(user, r.project, r.role)), nextCursor: null };
+  }
+
+  /** 볼 수 있는 모든 프로젝트의 묶음과 업무 수. 왼쪽 메뉴가 프로젝트마다 요청하지 않게 한꺼번에 준다. */
+  @Get('bundles')
+  async bundles(@User() user: CurrentUser): Promise<Page<ProjectBundles>> {
+    const rows = await this.visible(user);
+    return { items: await listBundles(this.db, rows.map((r) => r.project.id)), nextCursor: null };
+  }
+
+  /** 볼 수 있는 프로젝트를 만든 순서대로 읽는다. */
+  private visible(user: CurrentUser) {
+    return this.db
       .select({ project: projects, role: projectMembers.role })
       .from(projects)
       .leftJoin(projectMembers, and(eq(projectMembers.projectId, projects.id), eq(projectMembers.userId, user.id)))
       .where(and(isNull(projects.archivedAt), user.isAdmin ? undefined : or(isNotNull(projectMembers.role), eq(projects.isPublic, true))))
       .orderBy(asc(projects.createdAt));
-    return { items: rows.map((r) => summary(user, r.project, r.role)), nextCursor: null };
   }
 
   /** 보관한 프로젝트. 최근에 보관한 것부터 준다. 관리자만 본다. */
